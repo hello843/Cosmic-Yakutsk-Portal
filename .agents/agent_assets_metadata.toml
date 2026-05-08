@@ -1,0 +1,8 @@
+uploads = []
+outputs = []
+
+[[generated]]
+id = "QzAAsvHNg_OdVmgp0k-4-"
+uri = "file://artifacts/yakutsk-game/public/anthony_sprite.png"
+type = "image"
+title = "anthony pixel sprite sheet"

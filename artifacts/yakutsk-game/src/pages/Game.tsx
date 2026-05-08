@@ -1,5 +1,5 @@
 import { Canvas, useFrame } from "@react-three/fiber";
-import { KeyboardControls, OrthographicCamera, useKeyboardControls } from "@react-three/drei";
+import { KeyboardControls, OrthographicCamera, useKeyboardControls, useTexture } from "@react-three/drei";
 import { useState, useRef, useMemo, useCallback } from "react";
 import * as THREE from "three";
 
@@ -122,6 +122,14 @@ const checkAABB = (r1: Rect, r2: Rect) => {
   );
 };
 
+// Sprite sheet constants — 5 frames in a horizontal strip
+const TOTAL_FRAMES = 5;
+const FRAME_W = 1 / TOTAL_FRAMES;
+// Frame indices
+const IDLE_FRAMES = [0, 1];
+const WALK_FRAMES = [2, 3];
+const JUMP_FRAME = 4;
+
 function Player({ 
   position, 
   level, 
@@ -135,16 +143,37 @@ function Player({
   onNextWorld: () => void,
   onStarCollect: () => void
 }) {
-  const meshRef = useRef<THREE.Group>(null);
+  const groupRef = useRef<THREE.Group>(null);
+  const spriteRef = useRef<THREE.Mesh>(null);
   const [, getState] = useKeyboardControls<Controls>();
   const velocity = useRef(new THREE.Vector3());
   const isOnGround = useRef(false);
   const jumpsLeft = useRef(level.world === 3 ? 2 : 1);
   const jumpWasPressed = useRef(false);
   const isDead = useRef(false);
+  const frameTimer = useRef(0);
+  const currentFrame = useRef(0);
+  const walkCycleIdx = useRef(0);
+  const idleCycleIdx = useRef(0);
+  const facingLeft = useRef(false);
+
+  // Load the sprite sheet — this must be called unconditionally at the top level
+  const spriteTexture = useTexture('/anthony_sprite.png');
+  // Clone so we can mutate repeat/offset without affecting the original
+  const texture = useMemo(() => {
+    const t = spriteTexture.clone();
+    t.needsUpdate = true;
+    t.repeat.set(FRAME_W, 1);
+    t.offset.set(0, 0);
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.ClampToEdgeWrapping;
+    t.magFilter = THREE.NearestFilter;
+    t.minFilter = THREE.NearestFilter;
+    return t;
+  }, [spriteTexture]);
 
   useFrame((state, delta) => {
-    if (!meshRef.current || isDead.current) return;
+    if (!groupRef.current || isDead.current) return;
     
     const controls = getState();
     const dt = Math.min(delta, 0.05);
@@ -154,8 +183,8 @@ function Player({
     const jumpForce = level.world === 3 ? 10 : 16;
     
     // Horizontal movement
-    if (controls.left) velocity.current.x = -speed;
-    else if (controls.right) velocity.current.x = speed;
+    if (controls.left) { velocity.current.x = -speed; facingLeft.current = true; }
+    else if (controls.right) { velocity.current.x = speed; facingLeft.current = false; }
     else velocity.current.x = 0;
 
     // Jump — only trigger on the frame the key is first pressed
@@ -176,11 +205,11 @@ function Player({
     velocity.current.y += gravity * dt;
 
     // Predicted next position
-    const nextX = meshRef.current.position.x + velocity.current.x * dt;
-    const nextY = meshRef.current.position.y + velocity.current.y * dt;
+    const nextX = groupRef.current.position.x + velocity.current.x * dt;
+    const nextY = groupRef.current.position.y + velocity.current.y * dt;
     
-    const nextPlayerRectX = { x: nextX, y: meshRef.current.position.y, w: 0.9, h: 0.9 };
-    const nextPlayerRectY = { x: meshRef.current.position.x, y: nextY, w: 0.9, h: 0.9 };
+    const nextPlayerRectX = { x: nextX, y: groupRef.current.position.y, w: 0.9, h: 0.9 };
+    const nextPlayerRectY = { x: groupRef.current.position.x, y: nextY, w: 0.9, h: 0.9 };
 
     let collidedX = false;
     let collidedY = false;
@@ -189,47 +218,40 @@ function Player({
 
     // Platform collisions
     for (const plat of level.platforms) {
-      // Y collision first
       if (checkAABB(nextPlayerRectY, plat)) {
         if (velocity.current.y < 0) {
-          meshRef.current.position.y = plat.y + plat.h / 2 + 0.5;
+          groupRef.current.position.y = plat.y + plat.h / 2 + 0.5;
           isOnGround.current = true;
           jumpsLeft.current = level.world === 3 ? 2 : 1;
         } else if (velocity.current.y > 0) {
-          meshRef.current.position.y = plat.y - plat.h / 2 - 0.5;
+          groupRef.current.position.y = plat.y - plat.h / 2 - 0.5;
         }
         velocity.current.y = 0;
         collidedY = true;
       }
-      
-      // X collision
       if (checkAABB(nextPlayerRectX, plat)) {
         if (velocity.current.x > 0) {
-          meshRef.current.position.x = plat.x - plat.w / 2 - 0.5;
+          groupRef.current.position.x = plat.x - plat.w / 2 - 0.5;
         } else if (velocity.current.x < 0) {
-          meshRef.current.position.x = plat.x + plat.w / 2 + 0.5;
+          groupRef.current.position.x = plat.x + plat.w / 2 + 0.5;
         }
         velocity.current.x = 0;
         collidedX = true;
       }
     }
 
-    if (!collidedX) meshRef.current.position.x += velocity.current.x * dt;
-    if (!collidedY) meshRef.current.position.y += velocity.current.y * dt;
+    if (!collidedX) groupRef.current.position.x += velocity.current.x * dt;
+    if (!collidedY) groupRef.current.position.y += velocity.current.y * dt;
 
-    const playerRect = { x: meshRef.current.position.x, y: meshRef.current.position.y, w: 0.9, h: 0.9 };
+    const playerRect = { x: groupRef.current.position.x, y: groupRef.current.position.y, w: 0.9, h: 0.9 };
 
     // Enemy collisions
     for (let i = 0; i < level.enemies.length; i++) {
       const enemy = level.enemies[i];
       if (enemy.dead) continue;
-      
       const enemyRect = { x: enemy.x, y: enemy.y, w: 0.9, h: 0.9 };
       if (checkAABB(playerRect, enemyRect)) {
-        // Stomping: player's bottom edge is above the enemy's center
-        const playerBottom = meshRef.current.position.y - 0.45;
-        const enemyTop = enemy.y + 0.45;
-        const stompingFromAbove = playerBottom >= enemy.y && velocity.current.y <= 0;
+        const stompingFromAbove = groupRef.current.position.y - 0.45 >= enemy.y && velocity.current.y <= 0;
         if (stompingFromAbove) {
           enemy.dead = true;
           velocity.current.y = jumpForce * 0.7;
@@ -259,28 +281,56 @@ function Player({
       return;
     }
 
-    // Fall off screen — generous threshold for world 3 elevated platforms
-    if (meshRef.current.position.y < -20) {
+    // Fall off screen
+    if (groupRef.current.position.y < -20) {
       isDead.current = true;
       onDeath();
       return;
     }
 
-    // Camera follow smoothly
-    state.camera.position.x = THREE.MathUtils.lerp(state.camera.position.x, meshRef.current.position.x, 0.1);
-    state.camera.position.y = THREE.MathUtils.lerp(state.camera.position.y, meshRef.current.position.y, 0.08);
+    // --- Sprite animation ---
+    frameTimer.current += dt;
+    const FRAME_SPEED = isOnGround.current ? 0.13 : 0.2;
+    if (frameTimer.current >= FRAME_SPEED) {
+      frameTimer.current = 0;
+      if (!isOnGround.current) {
+        currentFrame.current = JUMP_FRAME;
+      } else if (Math.abs(velocity.current.x) > 0.5) {
+        walkCycleIdx.current = (walkCycleIdx.current + 1) % WALK_FRAMES.length;
+        currentFrame.current = WALK_FRAMES[walkCycleIdx.current];
+      } else {
+        idleCycleIdx.current = (idleCycleIdx.current + 1) % IDLE_FRAMES.length;
+        currentFrame.current = IDLE_FRAMES[idleCycleIdx.current];
+      }
+    }
+
+    // Apply frame offset and direction flip
+    texture.offset.x = currentFrame.current * FRAME_W;
+    if (spriteRef.current) {
+      spriteRef.current.scale.x = facingLeft.current ? -1 : 1;
+    }
+
+    // Camera follow
+    state.camera.position.x = THREE.MathUtils.lerp(state.camera.position.x, groupRef.current.position.x, 0.1);
+    state.camera.position.y = THREE.MathUtils.lerp(state.camera.position.y, groupRef.current.position.y, 0.08);
     state.camera.updateProjectionMatrix();
   });
 
   return (
-    <group ref={meshRef} position={position}>
-      <mesh>
-        <boxGeometry args={[1, 1, 1]} />
-        <meshStandardMaterial color="#ff0000" />
+    <group ref={groupRef} position={position}>
+      {/* Invisible collision box */}
+      <mesh visible={false}>
+        <boxGeometry args={[0.9, 0.9, 0.9]} />
       </mesh>
-      <mesh position={[0, 0, 0.51]}>
-        <planeGeometry args={[0.5, 0.5]} />
-        <meshBasicMaterial color="#ffff00" />
+      {/* Animated sprite plane */}
+      <mesh ref={spriteRef} position={[0, 0.2, 0]}>
+        <planeGeometry args={[1.6, 2.0]} />
+        <meshBasicMaterial
+          map={texture}
+          transparent
+          alphaTest={0.05}
+          side={THREE.DoubleSide}
+        />
       </mesh>
     </group>
   );
