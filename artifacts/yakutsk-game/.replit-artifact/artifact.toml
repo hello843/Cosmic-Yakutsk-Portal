@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Yakutsk: Portal to TON 618"
+version = "1.0.0"
+id = "artifacts/yakutsk-game"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 26124
+
+[services.development]
+run = "pnpm --filter @workspace/yakutsk-game run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/yakutsk-game", "run", "build" ]
+publicDir = "artifacts/yakutsk-game/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "26124"
+BASE_PATH = "/"

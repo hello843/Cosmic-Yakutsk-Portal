@@ -1,0 +1,547 @@
+import { Canvas, useFrame } from "@react-three/fiber";
+import { KeyboardControls, OrthographicCamera, useKeyboardControls } from "@react-three/drei";
+import { useState, useRef, useMemo, useEffect } from "react";
+import * as THREE from "three";
+
+enum Controls {
+  left = 'left',
+  right = 'right',
+  jump = 'jump',
+}
+
+const keyMap = [
+  { name: Controls.left, keys: ['ArrowLeft', 'KeyA'] },
+  { name: Controls.right, keys: ['ArrowRight', 'KeyD'] },
+  { name: Controls.jump, keys: ['Space', 'ArrowUp', 'KeyW'] },
+];
+
+// --- Types ---
+type Rect = { x: number, y: number, w: number, h: number };
+
+// --- Level Data ---
+const WORLD_1_COLOR = "#0a0f1a";
+const WORLD_2_COLOR = "#0a1a0f";
+const WORLD_3_COLOR = "#000000";
+
+const generatePlatforms = (world: number) => {
+  const platforms: Rect[] = [];
+  // Floor
+  if (world === 1 || world === 2) {
+    for (let i = 0; i < 50; i += 10) {
+      if (Math.random() > 0.2 || i === 0 || i === 40) {
+        platforms.push({ x: i, y: -4, w: Math.random() * 4 + 4, h: 2 });
+      }
+    }
+  } else {
+    // World 3 floating platforms
+    for (let i = 0; i < 60; i += 5) {
+      platforms.push({ x: i, y: (Math.random() - 0.5) * 10 - 2, w: Math.random() * 2 + 2, h: 0.5 });
+    }
+  }
+  return platforms;
+};
+
+const levels = [
+  {
+    world: 1,
+    bgColor: WORLD_1_COLOR,
+    platforms: [
+      { x: 0, y: -4, w: 10, h: 2 },
+      { x: 12, y: -2, w: 4, h: 1 },
+      { x: 18, y: -4, w: 8, h: 2 },
+      { x: 28, y: 0, w: 4, h: 1 },
+      { x: 34, y: -4, w: 10, h: 2 },
+      { x: 46, y: -2, w: 4, h: 1 },
+      { x: 52, y: -4, w: 12, h: 2 },
+    ],
+    enemies: [
+      { x: 18, y: -2.5, minX: 16, maxX: 20, dir: 1, dead: false },
+      { x: 36, y: -2.5, minX: 34, maxX: 38, dir: 1, dead: false },
+      { x: 54, y: -2.5, minX: 52, maxX: 56, dir: 1, dead: false },
+    ],
+    stars: [
+      { x: 12, y: 0, collected: false },
+      { x: 28, y: 2, collected: false },
+      { x: 46, y: 0, collected: false },
+    ],
+    goal: { x: 60, y: -2, w: 2, h: 4 },
+  },
+  {
+    world: 2,
+    bgColor: WORLD_2_COLOR,
+    platforms: [
+      { x: 0, y: -4, w: 8, h: 2 },
+      { x: 10, y: -2, w: 3, h: 0.5 },
+      { x: 15, y: 0, w: 3, h: 0.5 },
+      { x: 20, y: -4, w: 10, h: 2 },
+      { x: 32, y: 1, w: 4, h: 0.5 },
+      { x: 38, y: -1, w: 4, h: 0.5 },
+      { x: 44, y: -4, w: 15, h: 2 },
+    ],
+    enemies: [
+      { x: 22, y: -2.5, minX: 20, maxX: 24, dir: 1, dead: false },
+      { x: 46, y: -2.5, minX: 44, maxX: 50, dir: -1, dead: false },
+    ],
+    stars: [
+      { x: 15, y: 2, collected: false },
+      { x: 32, y: 3, collected: false },
+      { x: 48, y: -1, collected: false },
+    ],
+    goal: { x: 55, y: -2, w: 2, h: 4 },
+  },
+  {
+    world: 3,
+    bgColor: WORLD_3_COLOR,
+    platforms: [
+      { x: 0, y: -4, w: 6, h: 1 },
+      { x: 8, y: -2, w: 2, h: 1 },
+      { x: 14, y: 1, w: 2, h: 1 },
+      { x: 20, y: 4, w: 2, h: 1 },
+      { x: 28, y: 2, w: 2, h: 1 },
+      { x: 36, y: 5, w: 2, h: 1 },
+      { x: 44, y: 2, w: 2, h: 1 },
+      { x: 50, y: 0, w: 4, h: 1 },
+      { x: 58, y: -2, w: 4, h: 1 },
+    ],
+    enemies: [],
+    stars: [
+      { x: 14, y: 3, collected: false },
+      { x: 36, y: 7, collected: false },
+      { x: 44, y: 4, collected: false },
+    ],
+    goal: { x: 65, y: 0, w: 4, h: 4 },
+  }
+];
+
+const checkAABB = (r1: Rect, r2: Rect) => {
+  return (
+    r1.x - r1.w / 2 < r2.x + r2.w / 2 &&
+    r1.x + r1.w / 2 > r2.x - r2.w / 2 &&
+    r1.y - r1.h / 2 < r2.y + r2.h / 2 &&
+    r1.y + r1.h / 2 > r2.y - r2.h / 2
+  );
+};
+
+function Player({ 
+  position, 
+  level, 
+  onDeath, 
+  onNextWorld, 
+  onStarCollect 
+}: { 
+  position: [number, number, number], 
+  level: any, 
+  onDeath: () => void, 
+  onNextWorld: () => void,
+  onStarCollect: () => void
+}) {
+  const meshRef = useRef<THREE.Group>(null);
+  const [subscribe, getState] = useKeyboardControls<Controls>();
+  const velocity = useRef(new THREE.Vector3());
+  const isOnGround = useRef(false);
+  const jumpsLeft = useRef(level.world === 3 ? 2 : 1);
+
+  useFrame((state, delta) => {
+    if (!meshRef.current) return;
+    
+    const controls = getState();
+    const dt = Math.min(delta, 0.1);
+    
+    const speed = 10;
+    const gravity = level.world === 3 ? -15 : -35;
+    const jumpForce = level.world === 3 ? 10 : 16;
+    
+    // Horizontal movement
+    if (controls.left) velocity.current.x = -speed;
+    else if (controls.right) velocity.current.x = speed;
+    else velocity.current.x = 0;
+
+    // Jump
+    if (controls.jump) {
+      if (isOnGround.current || (level.world === 3 && jumpsLeft.current > 0)) {
+        velocity.current.y = jumpForce;
+        isOnGround.current = false;
+        jumpsLeft.current--;
+      }
+    }
+
+    // Apply gravity
+    velocity.current.y += gravity * dt;
+
+    // Predicted next position
+    const nextX = meshRef.current.position.x + velocity.current.x * dt;
+    const nextY = meshRef.current.position.y + velocity.current.y * dt;
+    
+    const playerRect = { x: meshRef.current.position.x, y: meshRef.current.position.y, w: 1, h: 1 };
+    const nextPlayerRectX = { x: nextX, y: meshRef.current.position.y, w: 1, h: 1 };
+    const nextPlayerRectY = { x: meshRef.current.position.x, y: nextY, w: 1, h: 1 };
+
+    let collidedX = false;
+    let collidedY = false;
+
+    isOnGround.current = false;
+
+    // Platform collisions
+    for (const plat of level.platforms) {
+      // Y collision
+      if (checkAABB(nextPlayerRectY, plat)) {
+        if (velocity.current.y < 0) {
+          // Landing
+          meshRef.current.position.y = plat.y + plat.h / 2 + 0.5;
+          isOnGround.current = true;
+          jumpsLeft.current = level.world === 3 ? 2 : 1;
+        } else if (velocity.current.y > 0) {
+          // Hitting head
+          meshRef.current.position.y = plat.y - plat.h / 2 - 0.5;
+        }
+        velocity.current.y = 0;
+        collidedY = true;
+      }
+      
+      // X collision
+      if (checkAABB(nextPlayerRectX, plat)) {
+        if (velocity.current.x > 0) {
+          meshRef.current.position.x = plat.x - plat.w / 2 - 0.5;
+        } else if (velocity.current.x < 0) {
+          meshRef.current.position.x = plat.x + plat.w / 2 + 0.5;
+        }
+        velocity.current.x = 0;
+        collidedX = true;
+      }
+    }
+
+    if (!collidedX) meshRef.current.position.x += velocity.current.x * dt;
+    if (!collidedY) meshRef.current.position.y += velocity.current.y * dt;
+
+    // Update rect for other interactions
+    playerRect.x = meshRef.current.position.x;
+    playerRect.y = meshRef.current.position.y;
+
+    // Enemy collisions
+    for (let i = 0; i < level.enemies.length; i++) {
+      const enemy = level.enemies[i];
+      if (enemy.dead) continue;
+      
+      const enemyRect = { x: enemy.x, y: enemy.y, w: 1, h: 1 };
+      if (checkAABB(playerRect, enemyRect)) {
+        // Falling on top of enemy
+        if (velocity.current.y < 0 && meshRef.current.position.y > enemy.y + 0.4) {
+          enemy.dead = true;
+          velocity.current.y = jumpForce * 0.8; // Bounce
+        } else {
+          // Hit from side
+          onDeath();
+          return;
+        }
+      }
+    }
+
+    // Star collisions
+    for (let i = 0; i < level.stars.length; i++) {
+      const star = level.stars[i];
+      if (star.collected) continue;
+      
+      const starRect = { x: star.x, y: star.y, w: 1, h: 1 };
+      if (checkAABB(playerRect, starRect)) {
+        star.collected = true;
+        onStarCollect();
+      }
+    }
+
+    // Goal collision
+    if (checkAABB(playerRect, level.goal)) {
+      onNextWorld();
+      return;
+    }
+
+    // Fall off screen
+    if (meshRef.current.position.y < -15) {
+      onDeath();
+      return;
+    }
+
+    // Camera follow smoothly
+    state.camera.position.x = THREE.MathUtils.lerp(state.camera.position.x, meshRef.current.position.x, 0.1);
+    state.camera.position.y = THREE.MathUtils.lerp(state.camera.position.y, Math.max(0, meshRef.current.position.y), 0.1);
+    state.camera.updateProjectionMatrix();
+  });
+
+  return (
+    <group ref={meshRef} position={position}>
+      <mesh>
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial color="#ff0000" />
+      </mesh>
+      <mesh position={[0, 0, 0.51]}>
+        <planeGeometry args={[0.5, 0.5]} />
+        <meshBasicMaterial color="#ffff00" />
+      </mesh>
+    </group>
+  );
+}
+
+function Background({ world }: { world: number }) {
+  const buildings = useMemo(() => {
+    return Array.from({ length: 20 }).map((_, i) => ({
+      x: (i - 5) * 15 + Math.random() * 5,
+      y: Math.random() * 5,
+      w: Math.random() * 4 + 4,
+      h: Math.random() * 10 + 10,
+    }));
+  }, [world]);
+
+  const snow = useMemo(() => {
+    return Array.from({ length: 200 }).map(() => ({
+      x: Math.random() * 100 - 10,
+      y: Math.random() * 20 - 5,
+      z: Math.random() * -5 - 2,
+    }));
+  }, [world]);
+
+  const ref = useRef<THREE.Group>(null);
+
+  useFrame((state, dt) => {
+    if (world === 1 && ref.current) {
+      ref.current.children.forEach((flake: any) => {
+        flake.position.y -= dt * 2;
+        if (flake.position.y < -10) flake.position.y = 10;
+      });
+    }
+  });
+
+  if (world === 1) {
+    return (
+      <group>
+        <group position={[0, 0, -10]}>
+          {buildings.map((b, i) => (
+            <mesh key={i} position={[b.x, b.y - b.h/2, 0]}>
+              <boxGeometry args={[b.w, b.h, 1]} />
+              <meshBasicMaterial color="#111" />
+            </mesh>
+          ))}
+        </group>
+        <group ref={ref}>
+          {snow.map((s, i) => (
+            <mesh key={i} position={[s.x, s.y, s.z]}>
+              <boxGeometry args={[0.1, 0.1, 0.1]} />
+              <meshBasicMaterial color="#fff" />
+            </mesh>
+          ))}
+        </group>
+      </group>
+    );
+  }
+
+  if (world === 3) {
+    return (
+      <group position={[30, 5, -20]}>
+        <mesh>
+          <sphereGeometry args={[20, 32, 32]} />
+          <meshBasicMaterial color="#000" />
+        </mesh>
+        <mesh>
+          <torusGeometry args={[25, 2, 16, 100]} />
+          <meshBasicMaterial color="#ff5500" wireframe />
+        </mesh>
+        <mesh rotation={[Math.PI/2, 0, 0]}>
+          <torusGeometry args={[25, 2, 16, 100]} />
+          <meshBasicMaterial color="#aa00ff" wireframe />
+        </mesh>
+      </group>
+    );
+  }
+
+  return null; // World 2 background
+}
+
+function Enemies({ level }: { level: any }) {
+  const groupRef = useRef<THREE.Group>(null);
+  
+  useFrame((state, dt) => {
+    if (!groupRef.current) return;
+    level.enemies.forEach((enemy: any, i: number) => {
+      if (enemy.dead) {
+        groupRef.current!.children[i].visible = false;
+        groupRef.current!.children[i].position.y = -100;
+        return;
+      }
+      enemy.x += enemy.dir * 2 * dt;
+      if (enemy.x > enemy.maxX) enemy.dir = -1;
+      if (enemy.x < enemy.minX) enemy.dir = 1;
+      groupRef.current!.children[i].position.x = enemy.x;
+    });
+  });
+
+  return (
+    <group ref={groupRef}>
+      {level.enemies.map((e: any, i: number) => (
+        <mesh key={i} position={[e.x, e.y, 0]}>
+          <boxGeometry args={[1, 1, 1]} />
+          <meshStandardMaterial color={level.world === 1 ? "#aa0000" : "#ffffff"} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+function Stars({ level }: { level: any }) {
+  const groupRef = useRef<THREE.Group>(null);
+  
+  useFrame((state, dt) => {
+    if (!groupRef.current) return;
+    level.stars.forEach((star: any, i: number) => {
+      if (star.collected) {
+        groupRef.current!.children[i].visible = false;
+        return;
+      }
+      groupRef.current!.children[i].rotation.y += dt;
+    });
+  });
+
+  return (
+    <group ref={groupRef}>
+      {level.stars.map((s: any, i: number) => (
+        <group key={i} position={[s.x, s.y, 0]}>
+          <mesh>
+            <boxGeometry args={[0.5, 0.5, 0.1]} />
+            <meshStandardMaterial color="#ff0000" emissive="#550000" />
+          </mesh>
+          <mesh rotation={[0, 0, Math.PI/4]}>
+            <boxGeometry args={[0.5, 0.5, 0.1]} />
+            <meshStandardMaterial color="#ff0000" emissive="#550000" />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+function Level({ level, resetKey }: { level: any, resetKey: number }) {
+  const platColor = level.world === 1 ? "#444" : level.world === 2 ? "#243" : "#555";
+  const goalColor = level.world === 1 ? "#666" : level.world === 2 ? "#00ff00" : "#ffffff";
+  
+  const goalRef = useRef<THREE.Mesh>(null);
+  
+  useFrame((state, dt) => {
+    if (goalRef.current && level.world > 1) {
+      goalRef.current.rotation.y += dt;
+      goalRef.current.rotation.x += dt * 0.5;
+    }
+  });
+
+  return (
+    <group>
+      <Background world={level.world} />
+      {level.platforms.map((p: Rect, i: number) => (
+        <mesh key={`p-${i}`} position={[p.x, p.y, 0]}>
+          <boxGeometry args={[p.w, p.h, 1]} />
+          <meshStandardMaterial color={platColor} />
+        </mesh>
+      ))}
+      <Enemies level={level} />
+      <Stars level={level} />
+      
+      <mesh ref={goalRef} position={[level.goal.x, level.goal.y, 0]}>
+        {level.world === 1 ? (
+          <boxGeometry args={[level.goal.w, level.goal.h, 1]} />
+        ) : (
+          <sphereGeometry args={[2, 16, 16]} />
+        )}
+        <meshStandardMaterial 
+          color={goalColor} 
+          emissive={level.world > 1 ? goalColor : "#000"} 
+          emissiveIntensity={level.world === 3 ? 2 : 0.5} 
+          wireframe={level.world === 3}
+        />
+      </mesh>
+    </group>
+  );
+}
+
+export default function Game() {
+  const [worldIndex, setWorldIndex] = useState(0);
+  const [stars, setStars] = useState(0);
+  const [flash, setFlash] = useState(false);
+  const [resetKey, setResetKey] = useState(0);
+  const [fade, setFade] = useState(false);
+  const [gameOver, setGameOver] = useState(false);
+
+  const level = useMemo(() => {
+    return JSON.parse(JSON.stringify(levels[worldIndex]));
+  }, [worldIndex, resetKey]);
+
+  const handleDeath = () => {
+    setFlash(true);
+    setTimeout(() => setFlash(false), 200);
+    setResetKey(k => k + 1);
+  };
+
+  const handleNextWorld = () => {
+    if (worldIndex < 2) {
+      setFade(true);
+      setTimeout(() => {
+        setWorldIndex(w => w + 1);
+        setResetKey(k => k + 1);
+        setFade(false);
+      }, 1000);
+    } else {
+      setGameOver(true);
+    }
+  };
+
+  const handleStarCollect = () => {
+    setStars(s => s + 1);
+  };
+
+  if (gameOver) {
+    return (
+      <div className="absolute inset-0 bg-black flex flex-col items-center justify-center">
+        <h1 className="text-6xl font-bold text-white mb-8">THE SINGULARITY HAS CONSUMED YOU</h1>
+        <p className="text-2xl text-gray-400 font-mono mb-8">STARS COLLECTED: {stars}</p>
+        <button 
+          onClick={() => window.location.reload()}
+          className="px-8 py-4 bg-red-600 text-white font-bold text-xl uppercase tracking-widest hover:bg-red-700"
+        >
+          RESTART PROTOCOL
+        </button>
+      </div>
+    );
+  }
+
+  const worldNames = ["YAKUTSK STREETS", "CLASSIFIED FACILITY", "INSIDE TON 618"];
+
+  return (
+    <KeyboardControls map={keyMap}>
+      <div className="absolute inset-0 pointer-events-none z-10 p-6 flex justify-between items-start">
+        <div className="text-red-500 font-mono font-bold text-2xl drop-shadow-md">
+          <div className="text-white tracking-widest mb-2">{worldNames[worldIndex]}</div>
+          STARS: {stars}
+        </div>
+        <div className="text-gray-400 font-mono text-sm text-right bg-black/50 p-4 border border-gray-800">
+          WASD / ARROWS TO MOVE <br/>
+          SPACE TO JUMP <br/>
+          {worldIndex === 2 && <span className="text-purple-400">DOUBLE JUMP ENABLED</span>}
+        </div>
+      </div>
+      
+      {flash && <div className="absolute inset-0 bg-red-600 z-20 pointer-events-none opacity-50" />}
+      {fade && <div className="absolute inset-0 bg-black z-30 pointer-events-none transition-opacity duration-1000" />}
+      
+      <Canvas>
+        <color attach="background" args={[level.bgColor]} />
+        <ambientLight intensity={level.world === 3 ? 0.1 : 0.4} />
+        <directionalLight position={[10, 20, 10]} intensity={1} color={level.world === 2 ? "#aaffaa" : "#ffffff"} />
+        <OrthographicCamera makeDefault position={[0, 0, 15]} zoom={40} />
+        
+        <Player 
+          position={[0, 0, 0]} 
+          level={level}
+          onDeath={handleDeath} 
+          onNextWorld={handleNextWorld} 
+          onStarCollect={handleStarCollect}
+        />
+        <Level level={level} resetKey={resetKey} />
+      </Canvas>
+    </KeyboardControls>
+  );
+}
