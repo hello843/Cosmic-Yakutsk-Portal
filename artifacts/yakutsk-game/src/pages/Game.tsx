@@ -393,6 +393,23 @@ function Player({
     if (!collidedX) groupRef.current.position.x += velocity.current.x * dt;
     if (!collidedY) groupRef.current.position.y += velocity.current.y * dt;
 
+    // Carry player with moving/oscillating platform
+    if (isOnGround.current) {
+      const px = groupRef.current.position.x;
+      const py2 = groupRef.current.position.y;
+      for (const plat of level.platforms) {
+        const onTopX = px > plat.x - plat.w / 2 - 0.4 && px < plat.x + plat.w / 2 + 0.4;
+        const onTopY = Math.abs(py2 - (plat.y + plat.h / 2 + 0.5)) < 0.15;
+        if (onTopX && onTopY) {
+          const pvx = (plat as any).vx ?? 0;
+          const pvy = (plat as any).vy ?? 0;
+          groupRef.current.position.x += pvx;
+          if (pvy > 0) groupRef.current.position.y += pvy;
+          break;
+        }
+      }
+    }
+
     const playerRect: Rect = { x: groupRef.current.position.x, y: groupRef.current.position.y, w: 0.9, h: 0.9 };
 
     // Enemy collisions
@@ -611,16 +628,22 @@ function Level({ level }: { level: LevelDef }) {
 
         if (p.osc && p.baseY !== undefined) {
           const newY = p.baseY + (p.oscAmp ?? 2) * Math.sin((2 * Math.PI / (p.oscPeriod ?? 2)) * t + (p.oscPhase ?? 0));
+          (p as any).vy = newY - p.y;
           p.y = newY;
           mesh.position.y = newY;
+        } else {
+          (p as any).vy = 0;
         }
 
         if (p.moveX && p.baseX !== undefined && p.minX !== undefined && p.maxX !== undefined) {
           const range = (p.maxX - p.minX) / 2;
           const center = (p.minX + p.maxX) / 2;
           const newX = center + range * Math.sin((p.moveSpeed ?? 2) * t + (p.oscPhase ?? 0));
+          (p as any).vx = newX - p.x;
           p.x = newX;
           mesh.position.x = newX;
+        } else {
+          (p as any).vx = 0;
         }
       });
     }
@@ -809,6 +832,7 @@ export default function Game() {
             <directionalLight position={[10, 20, 10]} intensity={1.2} color={level.goalColor} />
             <OrthographicCamera makeDefault position={[0, 0, 15]} zoom={40} />
 
+            <Level level={level} />
             <Player
               key={resetKey}
               position={[0, 0, 0]}
@@ -817,7 +841,6 @@ export default function Game() {
               onNextWorld={handleNextWorld}
               onStarCollect={handleStarCollect}
             />
-            <Level level={level} />
           </Canvas>
         </>
       )}
