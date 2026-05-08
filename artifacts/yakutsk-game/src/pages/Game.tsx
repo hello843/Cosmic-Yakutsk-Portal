@@ -1,6 +1,6 @@
 import { Canvas, useFrame } from "@react-three/fiber";
 import { KeyboardControls, OrthographicCamera, useKeyboardControls } from "@react-three/drei";
-import { useState, useRef, useMemo, useEffect } from "react";
+import { useState, useRef, useMemo, useCallback } from "react";
 import * as THREE from "three";
 
 enum Controls {
@@ -136,16 +136,18 @@ function Player({
   onStarCollect: () => void
 }) {
   const meshRef = useRef<THREE.Group>(null);
-  const [subscribe, getState] = useKeyboardControls<Controls>();
+  const [, getState] = useKeyboardControls<Controls>();
   const velocity = useRef(new THREE.Vector3());
   const isOnGround = useRef(false);
   const jumpsLeft = useRef(level.world === 3 ? 2 : 1);
+  const jumpWasPressed = useRef(false);
+  const isDead = useRef(false);
 
   useFrame((state, delta) => {
-    if (!meshRef.current) return;
+    if (!meshRef.current || isDead.current) return;
     
     const controls = getState();
-    const dt = Math.min(delta, 0.1);
+    const dt = Math.min(delta, 0.05);
     
     const speed = 10;
     const gravity = level.world === 3 ? -15 : -35;
@@ -156,14 +158,19 @@ function Player({
     else if (controls.right) velocity.current.x = speed;
     else velocity.current.x = 0;
 
-    // Jump
-    if (controls.jump) {
-      if (isOnGround.current || (level.world === 3 && jumpsLeft.current > 0)) {
+    // Jump — only trigger on the frame the key is first pressed
+    if (controls.jump && !jumpWasPressed.current) {
+      jumpWasPressed.current = true;
+      if (isOnGround.current) {
         velocity.current.y = jumpForce;
         isOnGround.current = false;
         jumpsLeft.current--;
+      } else if (level.world === 3 && jumpsLeft.current > 0) {
+        velocity.current.y = jumpForce;
+        jumpsLeft.current--;
       }
     }
+    if (!controls.jump) jumpWasPressed.current = false;
 
     // Apply gravity
     velocity.current.y += gravity * dt;
@@ -172,9 +179,8 @@ function Player({
     const nextX = meshRef.current.position.x + velocity.current.x * dt;
     const nextY = meshRef.current.position.y + velocity.current.y * dt;
     
-    const playerRect = { x: meshRef.current.position.x, y: meshRef.current.position.y, w: 1, h: 1 };
-    const nextPlayerRectX = { x: nextX, y: meshRef.current.position.y, w: 1, h: 1 };
-    const nextPlayerRectY = { x: meshRef.current.position.x, y: nextY, w: 1, h: 1 };
+    const nextPlayerRectX = { x: nextX, y: meshRef.current.position.y, w: 0.9, h: 0.9 };
+    const nextPlayerRectY = { x: meshRef.current.position.x, y: nextY, w: 0.9, h: 0.9 };
 
     let collidedX = false;
     let collidedY = false;
@@ -183,15 +189,13 @@ function Player({
 
     // Platform collisions
     for (const plat of level.platforms) {
-      // Y collision
+      // Y collision first
       if (checkAABB(nextPlayerRectY, plat)) {
         if (velocity.current.y < 0) {
-          // Landing
           meshRef.current.position.y = plat.y + plat.h / 2 + 0.5;
           isOnGround.current = true;
           jumpsLeft.current = level.world === 3 ? 2 : 1;
         } else if (velocity.current.y > 0) {
-          // Hitting head
           meshRef.current.position.y = plat.y - plat.h / 2 - 0.5;
         }
         velocity.current.y = 0;
@@ -213,23 +217,24 @@ function Player({
     if (!collidedX) meshRef.current.position.x += velocity.current.x * dt;
     if (!collidedY) meshRef.current.position.y += velocity.current.y * dt;
 
-    // Update rect for other interactions
-    playerRect.x = meshRef.current.position.x;
-    playerRect.y = meshRef.current.position.y;
+    const playerRect = { x: meshRef.current.position.x, y: meshRef.current.position.y, w: 0.9, h: 0.9 };
 
     // Enemy collisions
     for (let i = 0; i < level.enemies.length; i++) {
       const enemy = level.enemies[i];
       if (enemy.dead) continue;
       
-      const enemyRect = { x: enemy.x, y: enemy.y, w: 1, h: 1 };
+      const enemyRect = { x: enemy.x, y: enemy.y, w: 0.9, h: 0.9 };
       if (checkAABB(playerRect, enemyRect)) {
-        // Falling on top of enemy
-        if (velocity.current.y < 0 && meshRef.current.position.y > enemy.y + 0.4) {
+        // Stomping: player's bottom edge is above the enemy's center
+        const playerBottom = meshRef.current.position.y - 0.45;
+        const enemyTop = enemy.y + 0.45;
+        const stompingFromAbove = playerBottom >= enemy.y && velocity.current.y <= 0;
+        if (stompingFromAbove) {
           enemy.dead = true;
-          velocity.current.y = jumpForce * 0.8; // Bounce
+          velocity.current.y = jumpForce * 0.7;
         } else {
-          // Hit from side
+          isDead.current = true;
           onDeath();
           return;
         }
@@ -240,7 +245,6 @@ function Player({
     for (let i = 0; i < level.stars.length; i++) {
       const star = level.stars[i];
       if (star.collected) continue;
-      
       const starRect = { x: star.x, y: star.y, w: 1, h: 1 };
       if (checkAABB(playerRect, starRect)) {
         star.collected = true;
@@ -250,19 +254,21 @@ function Player({
 
     // Goal collision
     if (checkAABB(playerRect, level.goal)) {
+      isDead.current = true;
       onNextWorld();
       return;
     }
 
-    // Fall off screen
-    if (meshRef.current.position.y < -15) {
+    // Fall off screen — generous threshold for world 3 elevated platforms
+    if (meshRef.current.position.y < -20) {
+      isDead.current = true;
       onDeath();
       return;
     }
 
     // Camera follow smoothly
     state.camera.position.x = THREE.MathUtils.lerp(state.camera.position.x, meshRef.current.position.x, 0.1);
-    state.camera.position.y = THREE.MathUtils.lerp(state.camera.position.y, Math.max(0, meshRef.current.position.y), 0.1);
+    state.camera.position.y = THREE.MathUtils.lerp(state.camera.position.y, meshRef.current.position.y, 0.08);
     state.camera.updateProjectionMatrix();
   });
 
@@ -458,6 +464,8 @@ function Level({ level, resetKey }: { level: any, resetKey: number }) {
   );
 }
 
+const worldNames = ["YAKUTSK STREETS", "CLASSIFIED FACILITY", "INSIDE TON 618"];
+
 export default function Game() {
   const [worldIndex, setWorldIndex] = useState(0);
   const [stars, setStars] = useState(0);
@@ -466,82 +474,89 @@ export default function Game() {
   const [fade, setFade] = useState(false);
   const [gameOver, setGameOver] = useState(false);
 
+  // Safety clamp so levels[worldIndex] is never undefined
+  const safeIndex = Math.min(worldIndex, levels.length - 1);
   const level = useMemo(() => {
-    return JSON.parse(JSON.stringify(levels[worldIndex]));
-  }, [worldIndex, resetKey]);
+    return JSON.parse(JSON.stringify(levels[safeIndex]));
+  }, [safeIndex, resetKey]);
 
-  const handleDeath = () => {
+  const handleDeath = useCallback(() => {
     setFlash(true);
-    setTimeout(() => setFlash(false), 200);
+    setTimeout(() => setFlash(false), 300);
     setResetKey(k => k + 1);
-  };
+  }, []);
 
-  const handleNextWorld = () => {
-    if (worldIndex < 2) {
-      setFade(true);
-      setTimeout(() => {
-        setWorldIndex(w => w + 1);
-        setResetKey(k => k + 1);
-        setFade(false);
-      }, 1000);
-    } else {
-      setGameOver(true);
-    }
-  };
+  const handleNextWorld = useCallback(() => {
+    setWorldIndex(w => {
+      if (w < 2) {
+        setFade(true);
+        setTimeout(() => {
+          setWorldIndex(prev => prev + 1);
+          setResetKey(k => k + 1);
+          setFade(false);
+        }, 800);
+        return w; // hold until timeout fires
+      } else {
+        setGameOver(true);
+        return w;
+      }
+    });
+  }, []);
 
-  const handleStarCollect = () => {
+  const handleStarCollect = useCallback(() => {
     setStars(s => s + 1);
-  };
+  }, []);
 
-  if (gameOver) {
-    return (
-      <div className="absolute inset-0 bg-black flex flex-col items-center justify-center">
-        <h1 className="text-6xl font-bold text-white mb-8">THE SINGULARITY HAS CONSUMED YOU</h1>
-        <p className="text-2xl text-gray-400 font-mono mb-8">STARS COLLECTED: {stars}</p>
-        <button 
-          onClick={() => window.location.reload()}
-          className="px-8 py-4 bg-red-600 text-white font-bold text-xl uppercase tracking-widest hover:bg-red-700"
-        >
-          RESTART PROTOCOL
-        </button>
-      </div>
-    );
-  }
-
-  const worldNames = ["YAKUTSK STREETS", "CLASSIFIED FACILITY", "INSIDE TON 618"];
-
+  // Always render KeyboardControls so hooks are stable — overlay gameOver on top
   return (
     <KeyboardControls map={keyMap}>
-      <div className="absolute inset-0 pointer-events-none z-10 p-6 flex justify-between items-start">
-        <div className="text-red-500 font-mono font-bold text-2xl drop-shadow-md">
-          <div className="text-white tracking-widest mb-2">{worldNames[worldIndex]}</div>
-          STARS: {stars}
+      {gameOver ? (
+        <div className="absolute inset-0 bg-black flex flex-col items-center justify-center z-50">
+          <h1 className="text-5xl font-bold text-white mb-6 text-center px-4">THE SINGULARITY HAS CONSUMED YOU</h1>
+          <p className="text-2xl text-gray-400 font-mono mb-8">STARS COLLECTED: {stars}</p>
+          <button
+            onClick={() => window.location.reload()}
+            className="px-8 py-4 bg-red-600 text-white font-bold text-xl uppercase tracking-widest hover:bg-red-700"
+          >
+            RESTART PROTOCOL
+          </button>
         </div>
-        <div className="text-gray-400 font-mono text-sm text-right bg-black/50 p-4 border border-gray-800">
-          WASD / ARROWS TO MOVE <br/>
-          SPACE TO JUMP <br/>
-          {worldIndex === 2 && <span className="text-purple-400">DOUBLE JUMP ENABLED</span>}
-        </div>
-      </div>
-      
-      {flash && <div className="absolute inset-0 bg-red-600 z-20 pointer-events-none opacity-50" />}
-      {fade && <div className="absolute inset-0 bg-black z-30 pointer-events-none transition-opacity duration-1000" />}
-      
-      <Canvas>
-        <color attach="background" args={[level.bgColor]} />
-        <ambientLight intensity={level.world === 3 ? 0.1 : 0.4} />
-        <directionalLight position={[10, 20, 10]} intensity={1} color={level.world === 2 ? "#aaffaa" : "#ffffff"} />
-        <OrthographicCamera makeDefault position={[0, 0, 15]} zoom={40} />
-        
-        <Player 
-          position={[0, 0, 0]} 
-          level={level}
-          onDeath={handleDeath} 
-          onNextWorld={handleNextWorld} 
-          onStarCollect={handleStarCollect}
-        />
-        <Level level={level} resetKey={resetKey} />
-      </Canvas>
+      ) : (
+        <>
+          <div className="absolute inset-0 pointer-events-none z-10 p-6 flex justify-between items-start">
+            <div className="text-red-500 font-mono font-bold text-2xl drop-shadow-md">
+              <div className="text-white tracking-widest mb-2">{worldNames[safeIndex]}</div>
+              STARS: {stars}
+            </div>
+            <div className="text-gray-400 font-mono text-sm text-right bg-black/70 p-4 border border-gray-700">
+              WASD / ARROWS — MOVE<br />
+              SPACE — JUMP<br />
+              STOMP ENEMIES FROM ABOVE<br />
+              {safeIndex === 2 && <span className="text-purple-400">DOUBLE JUMP UNLOCKED</span>}
+            </div>
+          </div>
+
+          {flash && <div className="absolute inset-0 bg-red-600 z-20 pointer-events-none opacity-60" />}
+          {fade && <div className="absolute inset-0 bg-black z-30 pointer-events-none opacity-100" />}
+
+          <Canvas>
+            <color attach="background" args={[level.bgColor]} />
+            <ambientLight intensity={level.world === 3 ? 0.1 : 0.4} />
+            <directionalLight position={[10, 20, 10]} intensity={1} color={level.world === 2 ? "#aaffaa" : "#ffffff"} />
+            <OrthographicCamera makeDefault position={[0, 0, 15]} zoom={40} />
+
+            <Player
+              key={resetKey}
+              position={[0, 0, 0]}
+              level={level}
+              onDeath={handleDeath}
+              onNextWorld={handleNextWorld}
+              onStarCollect={handleStarCollect}
+            />
+            <Level level={level} resetKey={resetKey} />
+          </Canvas>
+        </>
+      )}
     </KeyboardControls>
   );
 }
