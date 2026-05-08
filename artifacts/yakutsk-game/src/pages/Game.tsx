@@ -16,139 +16,281 @@ const keyMap = [
 ];
 
 // --- Types ---
-type Rect = { x: number, y: number, w: number, h: number };
-
-// --- Level Data ---
-const WORLD_1_COLOR = "#0a0f1a";
-const WORLD_2_COLOR = "#0a1a0f";
-const WORLD_3_COLOR = "#000000";
-
-const generatePlatforms = (world: number) => {
-  const platforms: Rect[] = [];
-  // Floor
-  if (world === 1 || world === 2) {
-    for (let i = 0; i < 50; i += 10) {
-      if (Math.random() > 0.2 || i === 0 || i === 40) {
-        platforms.push({ x: i, y: -4, w: Math.random() * 4 + 4, h: 2 });
-      }
-    }
-  } else {
-    // World 3 floating platforms
-    for (let i = 0; i < 60; i += 5) {
-      platforms.push({ x: i, y: (Math.random() - 0.5) * 10 - 2, w: Math.random() * 2 + 2, h: 0.5 });
-    }
-  }
-  return platforms;
+type Rect = { x: number; y: number; w: number; h: number };
+type Platform = Rect & {
+  baseY?: number;
+  baseX?: number;
+  osc?: boolean;
+  oscAmp?: number;
+  oscPeriod?: number;
+  oscPhase?: number;
+  moveX?: boolean;
+  moveSpeed?: number;
+  minX?: number;
+  maxX?: number;
+};
+type Enemy = { x: number; y: number; minX: number; maxX: number; dir: number; dead: boolean };
+type Pendulum = { x: number; y: number; length: number; amp: number; period: number; phase: number; tipX: number; tipY: number };
+type Star = { x: number; y: number; collected: boolean };
+type LevelDef = {
+  world: number;
+  name: string;
+  bgColor: string;
+  platColor: string;
+  goalColor: string;
+  doubleJump?: boolean;
+  gravityMult?: number;
+  waterLevel?: number;
+  platforms: Platform[];
+  enemies: Enemy[];
+  pendulums?: Pendulum[];
+  stars: Star[];
+  goal: Rect;
 };
 
-const levels = [
+// --- Level Data: 8 AP Physics 1 Units ---
+const LEVELS: LevelDef[] = [
+  // Unit 1: Kinematics — moving platforms (constant velocity)
   {
-    world: 1,
-    bgColor: WORLD_1_COLOR,
+    world: 1, name: "UNIT 1 — KINEMATICS", bgColor: "#080d1c", platColor: "#1a3a6b", goalColor: "#00aaff",
     platforms: [
-      { x: 0, y: -4, w: 10, h: 2 },
-      { x: 12, y: -2, w: 4, h: 1 },
-      { x: 18, y: -4, w: 8, h: 2 },
-      { x: 28, y: 0, w: 4, h: 1 },
-      { x: 34, y: -4, w: 10, h: 2 },
-      { x: 46, y: -2, w: 4, h: 1 },
-      { x: 52, y: -4, w: 12, h: 2 },
+      { x: 0, y: -4, w: 8, h: 1 },
+      { x: 11, y: -2, w: 3, h: 0.5, baseX: 11, moveX: true, moveSpeed: 1.8, minX: 8, maxX: 16 },
+      { x: 18, y: -4, w: 6, h: 1 },
+      { x: 27, y: 1, w: 3, h: 0.5, baseX: 27, moveX: true, moveSpeed: 2.4, minX: 24, maxX: 32 },
+      { x: 36, y: -4, w: 6, h: 1 },
+      { x: 44, y: -1, w: 3, h: 0.5, baseX: 44, moveX: true, moveSpeed: 1.5, minX: 42, maxX: 50 },
+      { x: 52, y: -4, w: 10, h: 1 },
     ],
     enemies: [
-      { x: 18, y: -2.5, minX: 16, maxX: 20, dir: 1, dead: false },
-      { x: 36, y: -2.5, minX: 34, maxX: 38, dir: 1, dead: false },
-      { x: 54, y: -2.5, minX: 52, maxX: 56, dir: 1, dead: false },
+      { x: 20, y: -3.5, minX: 18, maxX: 24, dir: 1, dead: false },
+      { x: 54, y: -3.5, minX: 52, maxX: 62, dir: -1, dead: false },
     ],
     stars: [
       { x: 12, y: 0, collected: false },
-      { x: 28, y: 2, collected: false },
-      { x: 46, y: 0, collected: false },
+      { x: 28, y: 3, collected: false },
+      { x: 46, y: 1, collected: false },
+    ],
+    goal: { x: 61, y: -2, w: 2, h: 4 },
+  },
+  // Unit 2: Forces & Newton's Laws — heavy gravity
+  {
+    world: 2, name: "UNIT 2 — FORCES & NEWTON'S LAWS", bgColor: "#1a0e00", platColor: "#6b3a1a", goalColor: "#ff8800",
+    gravityMult: 1.6,
+    platforms: [
+      { x: 0, y: -4, w: 6, h: 1 },
+      { x: 8, y: -1, w: 4, h: 0.5 },
+      { x: 14, y: 2, w: 3, h: 0.5 },
+      { x: 20, y: -4, w: 6, h: 1 },
+      { x: 28, y: 0, w: 4, h: 0.5 },
+      { x: 34, y: -4, w: 6, h: 1 },
+      { x: 42, y: -2, w: 3, h: 0.5 },
+      { x: 48, y: -4, w: 10, h: 1 },
+    ],
+    enemies: [
+      { x: 22, y: -3.5, minX: 20, maxX: 26, dir: 1, dead: false },
+      { x: 36, y: -3.5, minX: 34, maxX: 40, dir: -1, dead: false },
+      { x: 50, y: -3.5, minX: 48, maxX: 58, dir: 1, dead: false },
+    ],
+    stars: [
+      { x: 9, y: 1, collected: false },
+      { x: 29, y: 2, collected: false },
+      { x: 44, y: 0, collected: false },
+    ],
+    goal: { x: 58, y: -2, w: 2, h: 4 },
+  },
+  // Unit 3: Circular Motion & Gravitation — low gravity, orbital moving platforms
+  {
+    world: 3, name: "UNIT 3 — CIRCULAR MOTION", bgColor: "#08001a", platColor: "#3a1a6b", goalColor: "#cc00ff",
+    gravityMult: 0.55, doubleJump: true,
+    platforms: [
+      { x: 0, y: -4, w: 6, h: 1 },
+      { x: 8, y: -1, w: 2, h: 0.5, baseX: 8, moveX: true, moveSpeed: 2.5, minX: 5, maxX: 13 },
+      { x: 17, y: 3, w: 2, h: 0.5 },
+      { x: 23, y: -1, w: 2, h: 0.5, baseX: 23, moveX: true, moveSpeed: 3.2, minX: 20, maxX: 30 },
+      { x: 34, y: 5, w: 2, h: 0.5 },
+      { x: 40, y: 0, w: 2, h: 0.5, baseX: 40, moveX: true, moveSpeed: 4.0, minX: 37, maxX: 47 },
+      { x: 52, y: -4, w: 8, h: 1 },
+    ],
+    enemies: [
+      { x: 18, y: 3.5, minX: 15, maxX: 21, dir: 1, dead: false },
+      { x: 54, y: -3.5, minX: 52, maxX: 60, dir: -1, dead: false },
+    ],
+    stars: [
+      { x: 10, y: 1, collected: false },
+      { x: 25, y: 1, collected: false },
+      { x: 42, y: 2, collected: false },
     ],
     goal: { x: 60, y: -2, w: 2, h: 4 },
   },
+  // Unit 4: Energy — spring-bounce platforms (fast oscillating)
   {
-    world: 2,
-    bgColor: WORLD_2_COLOR,
+    world: 4, name: "UNIT 4 — ENERGY", bgColor: "#0a1500", platColor: "#2a5a1a", goalColor: "#aaff00",
     platforms: [
-      { x: 0, y: -4, w: 8, h: 2 },
-      { x: 10, y: -2, w: 3, h: 0.5 },
-      { x: 15, y: 0, w: 3, h: 0.5 },
-      { x: 20, y: -4, w: 10, h: 2 },
-      { x: 32, y: 1, w: 4, h: 0.5 },
+      { x: 0, y: -4, w: 6, h: 1 },
+      { x: 8, y: -3.7, w: 2, h: 0.5, baseY: -3.7, osc: true, oscAmp: 0.4, oscPeriod: 0.45, oscPhase: 0 },
+      { x: 12, y: -1, w: 4, h: 0.5 },
+      { x: 18, y: 2, w: 3, h: 0.5 },
+      { x: 24, y: -4, w: 4, h: 1 },
+      { x: 30, y: -3.7, w: 2, h: 0.5, baseY: -3.7, osc: true, oscAmp: 0.4, oscPeriod: 0.4, oscPhase: 1.2 },
+      { x: 35, y: 0, w: 3, h: 0.5 },
+      { x: 41, y: -4, w: 6, h: 1 },
+      { x: 49, y: -1, w: 3, h: 0.5 },
+      { x: 55, y: -4, w: 8, h: 1 },
+    ],
+    enemies: [
+      { x: 14, y: -0.5, minX: 12, maxX: 16, dir: 1, dead: false },
+      { x: 43, y: -3.5, minX: 41, maxX: 47, dir: -1, dead: false },
+      { x: 57, y: -3.5, minX: 55, maxX: 63, dir: 1, dead: false },
+    ],
+    stars: [
+      { x: 19, y: 4, collected: false },
+      { x: 36, y: 2, collected: false },
+      { x: 51, y: 1, collected: false },
+    ],
+    goal: { x: 63, y: -2, w: 2, h: 4 },
+  },
+  // Unit 5: Momentum & Impulse — fast bouncing enemies (high-momentum collisions)
+  {
+    world: 5, name: "UNIT 5 — MOMENTUM & IMPULSE", bgColor: "#1a0000", platColor: "#5a1a1a", goalColor: "#ff3300",
+    platforms: [
+      { x: 0, y: -4, w: 6, h: 1 },
+      { x: 8, y: -2, w: 4, h: 0.5 },
+      { x: 14, y: -4, w: 6, h: 1 },
+      { x: 22, y: 0, w: 4, h: 0.5 },
+      { x: 28, y: -4, w: 6, h: 1 },
+      { x: 36, y: -2, w: 4, h: 0.5 },
+      { x: 42, y: -4, w: 6, h: 1 },
+      { x: 50, y: 0, w: 3, h: 0.5 },
+      { x: 56, y: -4, w: 8, h: 1 },
+    ],
+    enemies: [
+      { x: 16, y: -3.5, minX: 14, maxX: 20, dir: 1, dead: false },
+      { x: 30, y: -3.5, minX: 28, maxX: 34, dir: -1, dead: false },
+      { x: 44, y: -3.5, minX: 42, maxX: 48, dir: 1, dead: false },
+      { x: 58, y: -3.5, minX: 56, maxX: 64, dir: -1, dead: false },
+    ],
+    stars: [
+      { x: 10, y: 0, collected: false },
+      { x: 24, y: 2, collected: false },
+      { x: 52, y: 2, collected: false },
+    ],
+    goal: { x: 64, y: -2, w: 2, h: 4 },
+  },
+  // Unit 6: Simple Harmonic Motion — oscillating platforms
+  {
+    world: 6, name: "UNIT 6 — SIMPLE HARMONIC MOTION", bgColor: "#001a1a", platColor: "#1a5a5a", goalColor: "#00ffcc",
+    platforms: [
+      { x: 0, y: -4, w: 6, h: 1 },
+      { x: 8, y: -2, w: 3, h: 0.5, baseY: -2, osc: true, oscAmp: 2.5, oscPeriod: 2.0, oscPhase: 0 },
+      { x: 14, y: 0, w: 3, h: 0.5, baseY: 0, osc: true, oscAmp: 2.0, oscPeriod: 1.6, oscPhase: 0.8 },
+      { x: 20, y: -4, w: 4, h: 1 },
+      { x: 27, y: -1, w: 3, h: 0.5, baseY: -1, osc: true, oscAmp: 3.0, oscPeriod: 1.8, oscPhase: 1.6 },
+      { x: 33, y: 2, w: 3, h: 0.5, baseY: 2, osc: true, oscAmp: 2.0, oscPeriod: 2.2, oscPhase: 0.4 },
+      { x: 39, y: -4, w: 4, h: 1 },
+      { x: 45, y: -1, w: 3, h: 0.5, baseY: -1, osc: true, oscAmp: 2.5, oscPeriod: 1.4, oscPhase: 2.0 },
+      { x: 51, y: -4, w: 8, h: 1 },
+    ],
+    enemies: [
+      { x: 22, y: -3.5, minX: 20, maxX: 24, dir: 1, dead: false },
+      { x: 41, y: -3.5, minX: 39, maxX: 43, dir: -1, dead: false },
+      { x: 53, y: -3.5, minX: 51, maxX: 59, dir: 1, dead: false },
+    ],
+    stars: [
+      { x: 9, y: 0, collected: false },
+      { x: 28, y: 1, collected: false },
+      { x: 46, y: 1, collected: false },
+    ],
+    goal: { x: 59, y: -2, w: 2, h: 4 },
+  },
+  // Unit 7: Torque & Rotation — pendulum hazards
+  {
+    world: 7, name: "UNIT 7 — TORQUE & ROTATION", bgColor: "#0f0f1a", platColor: "#3a3a6b", goalColor: "#ffaa00",
+    platforms: [
+      { x: 0, y: -4, w: 6, h: 1 },
+      { x: 8, y: -1, w: 4, h: 0.5 },
+      { x: 16, y: -4, w: 4, h: 1 },
+      { x: 23, y: 0, w: 4, h: 0.5 },
+      { x: 30, y: -4, w: 4, h: 1 },
       { x: 38, y: -1, w: 4, h: 0.5 },
-      { x: 44, y: -4, w: 15, h: 2 },
+      { x: 44, y: -4, w: 6, h: 1 },
+      { x: 52, y: -4, w: 8, h: 1 },
+    ],
+    pendulums: [
+      { x: 12, y: 6, length: 5, amp: 1.1, period: 2.5, phase: 0, tipX: 12, tipY: 1 },
+      { x: 27, y: 8, length: 6, amp: 1.2, period: 3.0, phase: 1.0, tipX: 27, tipY: 2 },
+      { x: 42, y: 7, length: 5, amp: 1.0, period: 2.2, phase: 2.0, tipX: 42, tipY: 2 },
+    ],
+    enemies: [
+      { x: 18, y: -3.5, minX: 16, maxX: 20, dir: 1, dead: false },
+      { x: 46, y: -3.5, minX: 44, maxX: 50, dir: -1, dead: false },
+      { x: 54, y: -3.5, minX: 52, maxX: 60, dir: 1, dead: false },
+    ],
+    stars: [
+      { x: 10, y: 1, collected: false },
+      { x: 25, y: 2, collected: false },
+      { x: 40, y: 1, collected: false },
+    ],
+    goal: { x: 60, y: -2, w: 2, h: 4 },
+  },
+  // Unit 8: Fluids — water plane, bobbing buoyant platforms
+  {
+    world: 8, name: "UNIT 8 — FLUIDS", bgColor: "#000a1a", platColor: "#1a3a5a", goalColor: "#00ccff",
+    waterLevel: -1.5,
+    platforms: [
+      { x: 0, y: -4, w: 6, h: 1 },
+      { x: 8, y: -2, w: 3, h: 0.5, baseY: -2, osc: true, oscAmp: 0.7, oscPeriod: 2.5, oscPhase: 0 },
+      { x: 14, y: 0, w: 3, h: 0.5, baseY: 0, osc: true, oscAmp: 0.6, oscPeriod: 3.0, oscPhase: 1.1 },
+      { x: 20, y: -3.5, w: 4, h: 1 },
+      { x: 27, y: -1, w: 3, h: 0.5, baseY: -1, osc: true, oscAmp: 0.8, oscPeriod: 2.2, oscPhase: 0.5 },
+      { x: 33, y: 1, w: 3, h: 0.5, baseY: 1, osc: true, oscAmp: 0.9, oscPeriod: 2.8, oscPhase: 1.8 },
+      { x: 39, y: -3.5, w: 4, h: 1 },
+      { x: 45, y: -1, w: 3, h: 0.5, baseY: -1, osc: true, oscAmp: 0.7, oscPeriod: 2.4, oscPhase: 0.9 },
+      { x: 51, y: -4, w: 10, h: 1 },
     ],
     enemies: [
       { x: 22, y: -2.5, minX: 20, maxX: 24, dir: 1, dead: false },
-      { x: 46, y: -2.5, minX: 44, maxX: 50, dir: -1, dead: false },
+      { x: 41, y: -2.5, minX: 39, maxX: 43, dir: -1, dead: false },
+      { x: 53, y: -3.5, minX: 51, maxX: 59, dir: 1, dead: false },
     ],
     stars: [
-      { x: 15, y: 2, collected: false },
-      { x: 32, y: 3, collected: false },
-      { x: 48, y: -1, collected: false },
+      { x: 9, y: 0, collected: false },
+      { x: 29, y: 1, collected: false },
+      { x: 47, y: 1, collected: false },
     ],
-    goal: { x: 55, y: -2, w: 2, h: 4 },
+    goal: { x: 61, y: -2, w: 2, h: 4 },
   },
-  {
-    world: 3,
-    bgColor: WORLD_3_COLOR,
-    platforms: [
-      { x: 0, y: -4, w: 6, h: 1 },
-      { x: 8, y: -2, w: 2, h: 1 },
-      { x: 14, y: 1, w: 2, h: 1 },
-      { x: 20, y: 4, w: 2, h: 1 },
-      { x: 28, y: 2, w: 2, h: 1 },
-      { x: 36, y: 5, w: 2, h: 1 },
-      { x: 44, y: 2, w: 2, h: 1 },
-      { x: 50, y: 0, w: 4, h: 1 },
-      { x: 58, y: -2, w: 4, h: 1 },
-    ],
-    enemies: [],
-    stars: [
-      { x: 14, y: 3, collected: false },
-      { x: 36, y: 7, collected: false },
-      { x: 44, y: 4, collected: false },
-    ],
-    goal: { x: 65, y: 0, w: 4, h: 4 },
-  }
 ];
 
-const checkAABB = (r1: Rect, r2: Rect) => {
-  return (
-    r1.x - r1.w / 2 < r2.x + r2.w / 2 &&
-    r1.x + r1.w / 2 > r2.x - r2.w / 2 &&
-    r1.y - r1.h / 2 < r2.y + r2.h / 2 &&
-    r1.y + r1.h / 2 > r2.y - r2.h / 2
-  );
-};
+const checkAABB = (r1: Rect, r2: Rect) =>
+  r1.x - r1.w / 2 < r2.x + r2.w / 2 &&
+  r1.x + r1.w / 2 > r2.x - r2.w / 2 &&
+  r1.y - r1.h / 2 < r2.y + r2.h / 2 &&
+  r1.y + r1.h / 2 > r2.y - r2.h / 2;
 
-// Sprite sheet constants — 5 frames in a horizontal strip
+// --- Sprite ---
 const TOTAL_FRAMES = 5;
 const FRAME_W = 1 / TOTAL_FRAMES;
-// Frame indices
 const IDLE_FRAMES = [0, 1];
 const WALK_FRAMES = [2, 3];
 const JUMP_FRAME = 4;
 
-function Player({ 
-  position, 
-  level, 
-  onDeath, 
-  onNextWorld, 
-  onStarCollect 
-}: { 
-  position: [number, number, number], 
-  level: any, 
-  onDeath: () => void, 
-  onNextWorld: () => void,
-  onStarCollect: () => void
+// --- Player ---
+function Player({
+  position, level, onDeath, onNextWorld, onStarCollect,
+}: {
+  position: [number, number, number];
+  level: LevelDef;
+  onDeath: () => void;
+  onNextWorld: () => void;
+  onStarCollect: () => void;
 }) {
   const groupRef = useRef<THREE.Group>(null);
   const spriteRef = useRef<THREE.Mesh>(null);
   const [, getState] = useKeyboardControls<Controls>();
   const velocity = useRef(new THREE.Vector3());
   const isOnGround = useRef(false);
-  const jumpsLeft = useRef(level.world === 3 ? 2 : 1);
+  const jumpsLeft = useRef(level.doubleJump ? 2 : 1);
   const jumpWasPressed = useRef(false);
   const isDead = useRef(false);
   const coyoteTimer = useRef(0);
@@ -159,9 +301,7 @@ function Player({
   const idleCycleIdx = useRef(0);
   const facingLeft = useRef(false);
 
-  // Load the sprite sheet — this must be called unconditionally at the top level
   const spriteTexture = useTexture('/anthony_sprite.png');
-  // Clone so we can mutate repeat/offset without affecting the original
   const texture = useMemo(() => {
     const t = spriteTexture.clone();
     t.needsUpdate = true;
@@ -176,82 +316,75 @@ function Player({
 
   useFrame((state, delta) => {
     if (!groupRef.current || isDead.current) return;
-    
+
     const controls = getState();
     const dt = Math.min(delta, 0.05);
-    
+
+    const gravMult = level.gravityMult ?? 1;
+    const baseGravity = level.doubleJump ? -18 : -35;
+    const gravity = baseGravity * gravMult;
+    const jumpForce = level.doubleJump ? 12 : 16;
     const speed = 10;
-    const gravity = level.world === 3 ? -15 : -35;
-    const jumpForce = level.world === 3 ? 10 : 16;
-    
-    // Horizontal movement
+
     if (controls.left) { velocity.current.x = -speed; facingLeft.current = true; }
     else if (controls.right) { velocity.current.x = speed; facingLeft.current = false; }
     else velocity.current.x = 0;
 
-    // Coyote time: grace window to jump after walking off a ledge
-    const COYOTE_DURATION = 0.12;
-    if (wasOnGround.current && !isOnGround.current) {
-      coyoteTimer.current = COYOTE_DURATION;
-    }
-    if (!isOnGround.current && coyoteTimer.current > 0) {
-      coyoteTimer.current -= dt;
-    }
+    // Coyote time
+    const COYOTE = 0.12;
+    if (wasOnGround.current && !isOnGround.current) coyoteTimer.current = COYOTE;
+    if (!isOnGround.current && coyoteTimer.current > 0) coyoteTimer.current -= dt;
     wasOnGround.current = isOnGround.current;
-
     const canJump = isOnGround.current || coyoteTimer.current > 0;
 
-    // Jump — only trigger on the frame the key is first pressed
     if (controls.jump && !jumpWasPressed.current) {
       jumpWasPressed.current = true;
       if (canJump) {
         velocity.current.y = jumpForce;
         isOnGround.current = false;
         coyoteTimer.current = 0;
-        jumpsLeft.current = (level.world === 3 ? 2 : 1) - 1;
-      } else if (level.world === 3 && jumpsLeft.current > 0) {
+        jumpsLeft.current = (level.doubleJump ? 2 : 1) - 1;
+      } else if (level.doubleJump && jumpsLeft.current > 0) {
         velocity.current.y = jumpForce;
         jumpsLeft.current--;
       }
     }
     if (!controls.jump) jumpWasPressed.current = false;
 
-    // Variable gravity: fall faster than you rise for snappy Mario-feel arc
-    const fallMultiplier = level.world === 3 ? 1.4 : 2.0;
-    const effectiveGravity = velocity.current.y < 0 ? gravity * fallMultiplier : gravity;
+    // Water buoyancy: slow falling when below water line
+    const py = groupRef.current.position.y;
+    const inWater = level.waterLevel !== undefined && py < level.waterLevel;
+    const fallMult = inWater ? 0.5 : (level.doubleJump ? 1.4 : 2.0);
+    const effectiveGravity = velocity.current.y < 0 ? gravity * fallMult : gravity;
     velocity.current.y += effectiveGravity * dt;
 
-    // Predicted next position
+    // Buoyancy upward push when fully submerged
+    if (inWater && velocity.current.y < -2) velocity.current.y = -2;
+
     const nextX = groupRef.current.position.x + velocity.current.x * dt;
     const nextY = groupRef.current.position.y + velocity.current.y * dt;
-    
-    const nextPlayerRectX = { x: nextX, y: groupRef.current.position.y, w: 0.9, h: 0.9 };
-    const nextPlayerRectY = { x: groupRef.current.position.x, y: nextY, w: 0.9, h: 0.9 };
+    const nextRectX: Rect = { x: nextX, y: groupRef.current.position.y, w: 0.9, h: 0.9 };
+    const nextRectY: Rect = { x: groupRef.current.position.x, y: nextY, w: 0.9, h: 0.9 };
 
     let collidedX = false;
     let collidedY = false;
-
     isOnGround.current = false;
 
-    // Platform collisions
     for (const plat of level.platforms) {
-      if (checkAABB(nextPlayerRectY, plat)) {
+      if (checkAABB(nextRectY, plat)) {
         if (velocity.current.y < 0) {
           groupRef.current.position.y = plat.y + plat.h / 2 + 0.5;
           isOnGround.current = true;
-          jumpsLeft.current = level.world === 3 ? 2 : 1;
+          jumpsLeft.current = level.doubleJump ? 2 : 1;
         } else if (velocity.current.y > 0) {
           groupRef.current.position.y = plat.y - plat.h / 2 - 0.5;
         }
         velocity.current.y = 0;
         collidedY = true;
       }
-      if (checkAABB(nextPlayerRectX, plat)) {
-        if (velocity.current.x > 0) {
-          groupRef.current.position.x = plat.x - plat.w / 2 - 0.5;
-        } else if (velocity.current.x < 0) {
-          groupRef.current.position.x = plat.x + plat.w / 2 + 0.5;
-        }
+      if (checkAABB(nextRectX, plat)) {
+        if (velocity.current.x > 0) groupRef.current.position.x = plat.x - plat.w / 2 - 0.5;
+        else if (velocity.current.x < 0) groupRef.current.position.x = plat.x + plat.w / 2 + 0.5;
         velocity.current.x = 0;
         collidedX = true;
       }
@@ -260,52 +393,44 @@ function Player({
     if (!collidedX) groupRef.current.position.x += velocity.current.x * dt;
     if (!collidedY) groupRef.current.position.y += velocity.current.y * dt;
 
-    const playerRect = { x: groupRef.current.position.x, y: groupRef.current.position.y, w: 0.9, h: 0.9 };
+    const playerRect: Rect = { x: groupRef.current.position.x, y: groupRef.current.position.y, w: 0.9, h: 0.9 };
 
     // Enemy collisions
-    for (let i = 0; i < level.enemies.length; i++) {
-      const enemy = level.enemies[i];
+    for (const enemy of level.enemies) {
       if (enemy.dead) continue;
-      const enemyRect = { x: enemy.x, y: enemy.y, w: 0.9, h: 0.9 };
-      if (checkAABB(playerRect, enemyRect)) {
-        const stompingFromAbove = groupRef.current.position.y - 0.45 >= enemy.y && velocity.current.y <= 0;
-        if (stompingFromAbove) {
-          enemy.dead = true;
-          velocity.current.y = jumpForce * 0.7;
-        } else {
-          isDead.current = true;
-          onDeath();
-          return;
+      const er: Rect = { x: enemy.x, y: enemy.y, w: 0.9, h: 0.9 };
+      if (checkAABB(playerRect, er)) {
+        const stomping = groupRef.current.position.y - 0.45 >= enemy.y && velocity.current.y <= 0;
+        if (stomping) { enemy.dead = true; velocity.current.y = jumpForce * 0.7; }
+        else { isDead.current = true; onDeath(); return; }
+      }
+    }
+
+    // Pendulum collision
+    if (level.pendulums) {
+      for (const pend of level.pendulums) {
+        const dx = groupRef.current.position.x - pend.tipX;
+        const dy = groupRef.current.position.y - pend.tipY;
+        if (Math.sqrt(dx * dx + dy * dy) < 0.8) {
+          isDead.current = true; onDeath(); return;
         }
       }
     }
 
     // Star collisions
-    for (let i = 0; i < level.stars.length; i++) {
-      const star = level.stars[i];
+    for (const star of level.stars) {
       if (star.collected) continue;
-      const starRect = { x: star.x, y: star.y, w: 1, h: 1 };
-      if (checkAABB(playerRect, starRect)) {
-        star.collected = true;
-        onStarCollect();
-      }
+      const sr: Rect = { x: star.x, y: star.y, w: 1, h: 1 };
+      if (checkAABB(playerRect, sr)) { star.collected = true; onStarCollect(); }
     }
 
-    // Goal collision
-    if (checkAABB(playerRect, level.goal)) {
-      isDead.current = true;
-      onNextWorld();
-      return;
-    }
+    // Goal
+    if (checkAABB(playerRect, level.goal)) { isDead.current = true; onNextWorld(); return; }
 
-    // Fall off screen
-    if (groupRef.current.position.y < -20) {
-      isDead.current = true;
-      onDeath();
-      return;
-    }
+    // Fall off
+    if (groupRef.current.position.y < -20) { isDead.current = true; onDeath(); return; }
 
-    // --- Sprite animation ---
+    // Sprite animation
     frameTimer.current += dt;
     const FRAME_SPEED = isOnGround.current ? 0.13 : 0.2;
     if (frameTimer.current >= FRAME_SPEED) {
@@ -320,14 +445,10 @@ function Player({
         currentFrame.current = IDLE_FRAMES[idleCycleIdx.current];
       }
     }
-
-    // Apply frame offset and direction flip
     texture.offset.x = currentFrame.current * FRAME_W;
-    if (spriteRef.current) {
-      spriteRef.current.scale.x = facingLeft.current ? -1 : 1;
-    }
+    if (spriteRef.current) spriteRef.current.scale.x = facingLeft.current ? -1 : 1;
 
-    // Camera follow
+    // Camera
     state.camera.position.x = THREE.MathUtils.lerp(state.camera.position.x, groupRef.current.position.x, 0.1);
     state.camera.position.y = THREE.MathUtils.lerp(state.camera.position.y, groupRef.current.position.y, 0.08);
     state.camera.updateProjectionMatrix();
@@ -335,113 +456,82 @@ function Player({
 
   return (
     <group ref={groupRef} position={position}>
-      {/* Invisible collision box */}
-      <mesh visible={false}>
-        <boxGeometry args={[0.9, 0.9, 0.9]} />
-      </mesh>
-      {/* Animated sprite plane */}
+      <mesh visible={false}><boxGeometry args={[0.9, 0.9, 0.9]} /></mesh>
       <mesh ref={spriteRef} position={[0, 0.2, 0]}>
         <planeGeometry args={[1.6, 2.0]} />
-        <meshBasicMaterial
-          map={texture}
-          transparent
-          alphaTest={0.05}
-          side={THREE.DoubleSide}
-        />
+        <meshBasicMaterial map={texture} transparent alphaTest={0.05} side={THREE.DoubleSide} />
       </mesh>
     </group>
   );
 }
 
-function Background({ world }: { world: number }) {
-  const buildings = useMemo(() => {
-    return Array.from({ length: 20 }).map((_, i) => ({
-      x: (i - 5) * 15 + Math.random() * 5,
-      y: Math.random() * 5,
-      w: Math.random() * 4 + 4,
-      h: Math.random() * 10 + 10,
-    }));
-  }, [world]);
+// --- Background ---
+function Background({ level }: { level: LevelDef }) {
+  const timeRef = useRef(0);
+  const groupRef = useRef<THREE.Group>(null);
 
-  const snow = useMemo(() => {
-    return Array.from({ length: 200 }).map(() => ({
-      x: Math.random() * 100 - 10,
-      y: Math.random() * 20 - 5,
-      z: Math.random() * -5 - 2,
-    }));
-  }, [world]);
+  // Pre-calculated decorative positions
+  const dots = useMemo(() => Array.from({ length: 80 }, (_, i) => ({
+    x: (i % 20) * 4 + Math.sin(i * 1.7) * 2,
+    y: Math.floor(i / 20) * 5 - 8,
+    s: 0.05 + (i % 5) * 0.04,
+  })), []);
 
-  const ref = useRef<THREE.Group>(null);
-
-  useFrame((state, dt) => {
-    if (world === 1 && ref.current) {
-      ref.current.children.forEach((flake: any) => {
-        flake.position.y -= dt * 2;
-        if (flake.position.y < -10) flake.position.y = 10;
+  useFrame((_, dt) => {
+    timeRef.current += dt;
+    if (groupRef.current && level.world === 8) {
+      // Floating bubbles for fluids
+      groupRef.current.children.forEach((c, i) => {
+        c.position.y += dt * (0.3 + (i % 5) * 0.1);
+        if (c.position.y > 10) c.position.y = -10;
       });
     }
   });
 
-  if (world === 1) {
-    return (
-      <group>
-        <group position={[0, 0, -10]}>
-          {buildings.map((b, i) => (
-            <mesh key={i} position={[b.x, b.y - b.h/2, 0]}>
-              <boxGeometry args={[b.w, b.h, 1]} />
-              <meshBasicMaterial color="#111" />
+  const bgColors: Record<number, string> = {
+    1: "#0033aa", 2: "#994400", 3: "#6600cc",
+    4: "#00aa44", 5: "#aa0000", 6: "#009999",
+    7: "#4444aa", 8: "#0055aa",
+  };
+  const dotColor = bgColors[level.world] ?? "#333";
+
+  return (
+    <group position={[0, 0, -10]}>
+      {/* Background star field / particle field */}
+      {dots.map((d, i) => (
+        <mesh key={i} position={[d.x + 30, d.y, 0]}>
+          <boxGeometry args={[d.s, d.s, d.s]} />
+          <meshBasicMaterial color={dotColor} />
+        </mesh>
+      ))}
+      {/* World 8: bubble layer */}
+      {level.world === 8 && (
+        <group ref={groupRef}>
+          {Array.from({ length: 30 }, (_, i) => (
+            <mesh key={i} position={[(i % 10) * 7, (i % 6) - 5, 2]}>
+              <sphereGeometry args={[0.1 + (i % 4) * 0.05, 6, 6]} />
+              <meshBasicMaterial color="#44aaff" transparent opacity={0.3} />
             </mesh>
           ))}
         </group>
-        <group ref={ref}>
-          {snow.map((s, i) => (
-            <mesh key={i} position={[s.x, s.y, s.z]}>
-              <boxGeometry args={[0.1, 0.1, 0.1]} />
-              <meshBasicMaterial color="#fff" />
-            </mesh>
-          ))}
-        </group>
-      </group>
-    );
-  }
-
-  if (world === 3) {
-    return (
-      <group position={[30, 5, -20]}>
-        <mesh>
-          <sphereGeometry args={[20, 32, 32]} />
-          <meshBasicMaterial color="#000" />
-        </mesh>
-        <mesh>
-          <torusGeometry args={[25, 2, 16, 100]} />
-          <meshBasicMaterial color="#ff5500" wireframe />
-        </mesh>
-        <mesh rotation={[Math.PI/2, 0, 0]}>
-          <torusGeometry args={[25, 2, 16, 100]} />
-          <meshBasicMaterial color="#aa00ff" wireframe />
-        </mesh>
-      </group>
-    );
-  }
-
-  return null; // World 2 background
+      )}
+    </group>
+  );
 }
 
-function Enemies({ level }: { level: any }) {
+// --- Enemies ---
+function Enemies({ level }: { level: LevelDef }) {
   const groupRef = useRef<THREE.Group>(null);
-  
-  useFrame((state, dt) => {
+  const enemySpeed = level.world === 5 ? 4 : 2; // Unit 5: fast momentum enemies
+
+  useFrame((_, dt) => {
     if (!groupRef.current) return;
-    level.enemies.forEach((enemy: any, i: number) => {
+    level.enemies.forEach((enemy, i) => {
       const child = groupRef.current!.children[i];
       if (!child) return;
-      if (enemy.dead) {
-        child.visible = false;
-        return;
-      }
-      // Restore visibility and position in case this enemy was previously dead
+      if (enemy.dead) { child.visible = false; return; }
       child.visible = true;
-      enemy.x += enemy.dir * 2 * dt;
+      enemy.x += enemy.dir * enemySpeed * dt;
       if (enemy.x > enemy.maxX) enemy.dir = -1;
       if (enemy.x < enemy.minX) enemy.dir = 1;
       child.position.x = enemy.x;
@@ -449,46 +539,51 @@ function Enemies({ level }: { level: any }) {
     });
   });
 
+  const color = level.world === 2 ? "#ff6600"
+    : level.world === 3 ? "#9900ff"
+    : level.world === 5 ? "#ff0000"
+    : level.world === 7 ? "#ffaa00"
+    : level.world === 8 ? "#0088cc"
+    : "#cc2200";
+
   return (
     <group ref={groupRef}>
-      {level.enemies.map((e: any, i: number) => (
+      {level.enemies.map((e, i) => (
         <mesh key={i} position={[e.x, e.y, 0]}>
           <boxGeometry args={[1, 1, 1]} />
-          <meshStandardMaterial color={level.world === 1 ? "#aa0000" : "#ffffff"} />
+          <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.3} />
         </mesh>
       ))}
     </group>
   );
 }
 
-function Stars({ level }: { level: any }) {
+// --- Stars ---
+function Stars({ level }: { level: LevelDef }) {
   const groupRef = useRef<THREE.Group>(null);
-  
-  useFrame((state, dt) => {
+
+  useFrame((_, dt) => {
     if (!groupRef.current) return;
-    level.stars.forEach((star: any, i: number) => {
+    level.stars.forEach((star, i) => {
       const child = groupRef.current!.children[i];
       if (!child) return;
-      if (star.collected) {
-        child.visible = false;
-        return;
-      }
+      if (star.collected) { child.visible = false; return; }
       child.visible = true;
-      child.rotation.y += dt;
+      child.rotation.y += dt * 2;
     });
   });
 
   return (
     <group ref={groupRef}>
-      {level.stars.map((s: any, i: number) => (
+      {level.stars.map((s, i) => (
         <group key={i} position={[s.x, s.y, 0]}>
           <mesh>
             <boxGeometry args={[0.5, 0.5, 0.1]} />
-            <meshStandardMaterial color="#ff0000" emissive="#550000" />
+            <meshStandardMaterial color="#ffdd00" emissive="#884400" emissiveIntensity={0.8} />
           </mesh>
-          <mesh rotation={[0, 0, Math.PI/4]}>
+          <mesh rotation={[0, 0, Math.PI / 4]}>
             <boxGeometry args={[0.5, 0.5, 0.1]} />
-            <meshStandardMaterial color="#ff0000" emissive="#550000" />
+            <meshStandardMaterial color="#ffdd00" emissive="#884400" emissiveIntensity={0.8} />
           </mesh>
         </group>
       ))}
@@ -496,49 +591,141 @@ function Stars({ level }: { level: any }) {
   );
 }
 
-function Level({ level, resetKey }: { level: any, resetKey: number }) {
-  const platColor = level.world === 1 ? "#444" : level.world === 2 ? "#243" : "#555";
-  const goalColor = level.world === 1 ? "#666" : level.world === 2 ? "#00ff00" : "#ffffff";
-  
+// --- Level ---
+function Level({ level }: { level: LevelDef }) {
+  const platGroupRef = useRef<THREE.Group>(null);
+  const pendBobRefs = useRef<THREE.Mesh[]>([]);
+  const pendRodRefs = useRef<THREE.Mesh[]>([]);
   const goalRef = useRef<THREE.Mesh>(null);
-  
-  useFrame((state, dt) => {
-    if (goalRef.current && level.world > 1) {
+  const timeRef = useRef(0);
+
+  useFrame((_, dt) => {
+    timeRef.current += dt;
+    const t = timeRef.current;
+
+    // Animate oscillating + moving platforms
+    if (platGroupRef.current) {
+      level.platforms.forEach((p, i) => {
+        const mesh = platGroupRef.current!.children[i] as THREE.Mesh;
+        if (!mesh) return;
+
+        if (p.osc && p.baseY !== undefined) {
+          const newY = p.baseY + (p.oscAmp ?? 2) * Math.sin((2 * Math.PI / (p.oscPeriod ?? 2)) * t + (p.oscPhase ?? 0));
+          p.y = newY;
+          mesh.position.y = newY;
+        }
+
+        if (p.moveX && p.baseX !== undefined && p.minX !== undefined && p.maxX !== undefined) {
+          const range = (p.maxX - p.minX) / 2;
+          const center = (p.minX + p.maxX) / 2;
+          const newX = center + range * Math.sin((p.moveSpeed ?? 2) * t + (p.oscPhase ?? 0));
+          p.x = newX;
+          mesh.position.x = newX;
+        }
+      });
+    }
+
+    // Animate pendulums
+    if (level.pendulums) {
+      level.pendulums.forEach((pend, i) => {
+        const angle = pend.amp * Math.sin((2 * Math.PI / pend.period) * t + pend.phase);
+        pend.tipX = pend.x + pend.length * Math.sin(angle);
+        pend.tipY = pend.y - pend.length * Math.cos(angle);
+
+        const bob = pendBobRefs.current[i];
+        if (bob) { bob.position.x = pend.tipX; bob.position.y = pend.tipY; }
+
+        const rod = pendRodRefs.current[i];
+        if (rod) {
+          rod.position.x = (pend.x + pend.tipX) / 2;
+          rod.position.y = (pend.y + pend.tipY) / 2;
+          rod.rotation.z = -Math.atan2(pend.tipX - pend.x, -(pend.tipY - pend.y));
+        }
+      });
+    }
+
+    // Spin goal
+    if (goalRef.current) {
       goalRef.current.rotation.y += dt;
-      goalRef.current.rotation.x += dt * 0.5;
+      goalRef.current.rotation.x += dt * 0.4;
     }
   });
 
   return (
     <group>
-      <Background world={level.world} />
-      {level.platforms.map((p: Rect, i: number) => (
-        <mesh key={`p-${i}`} position={[p.x, p.y, 0]}>
-          <boxGeometry args={[p.w, p.h, 1]} />
-          <meshStandardMaterial color={platColor} />
-        </mesh>
+      <Background level={level} />
+
+      {/* Platforms */}
+      <group ref={platGroupRef}>
+        {level.platforms.map((p, i) => (
+          <mesh key={`p-${i}`} position={[p.x, p.y, 0]}>
+            <boxGeometry args={[p.w, p.h, 1]} />
+            <meshStandardMaterial color={level.platColor} />
+          </mesh>
+        ))}
+      </group>
+
+      {/* Pendulums (Unit 7) */}
+      {level.pendulums?.map((pend, i) => (
+        <group key={`pend-${i}`}>
+          {/* Pivot point */}
+          <mesh position={[pend.x, pend.y, 0]}>
+            <boxGeometry args={[0.3, 0.3, 0.3]} />
+            <meshStandardMaterial color={level.goalColor} />
+          </mesh>
+          {/* Rod */}
+          <mesh ref={(el) => { if (el) pendRodRefs.current[i] = el; }}
+            position={[pend.tipX, (pend.y + pend.tipY) / 2, 0]}>
+            <boxGeometry args={[0.1, pend.length, 0.1]} />
+            <meshStandardMaterial color="#888888" />
+          </mesh>
+          {/* Bob */}
+          <mesh ref={(el) => { if (el) pendBobRefs.current[i] = el; }}
+            position={[pend.tipX, pend.tipY, 0]}>
+            <sphereGeometry args={[0.5, 10, 10]} />
+            <meshStandardMaterial color={level.goalColor} emissive={level.goalColor} emissiveIntensity={0.6} />
+          </mesh>
+        </group>
       ))}
+
+      {/* Water plane (Unit 8) */}
+      {level.waterLevel !== undefined && (
+        <mesh position={[35, level.waterLevel - 5, -0.5]}>
+          <boxGeometry args={[100, 10, 0.5]} />
+          <meshStandardMaterial color="#0044cc" transparent opacity={0.35} />
+        </mesh>
+      )}
+
       <Enemies level={level} />
       <Stars level={level} />
-      
+
+      {/* Goal */}
       <mesh ref={goalRef} position={[level.goal.x, level.goal.y, 0]}>
-        {level.world === 1 ? (
-          <boxGeometry args={[level.goal.w, level.goal.h, 1]} />
-        ) : (
-          <sphereGeometry args={[2, 16, 16]} />
-        )}
-        <meshStandardMaterial 
-          color={goalColor} 
-          emissive={level.world > 1 ? goalColor : "#000"} 
-          emissiveIntensity={level.world === 3 ? 2 : 0.5} 
-          wireframe={level.world === 3}
+        <sphereGeometry args={[1.5, 16, 16]} />
+        <meshStandardMaterial
+          color={level.goalColor}
+          emissive={level.goalColor}
+          emissiveIntensity={1.0}
+          wireframe
         />
       </mesh>
     </group>
   );
 }
 
-const worldNames = ["YAKUTSK STREETS", "CLASSIFIED FACILITY", "INSIDE TON 618"];
+// --- HUD unit description ---
+const UNIT_SUBTITLES: Record<number, string> = {
+  1: "Dodge moving platforms — constant velocity in action",
+  2: "Gravity is 1.6x stronger — Newton's 2nd Law",
+  3: "Low gravity + double jump — orbital mechanics",
+  4: "Spring launchers — energy conservation",
+  5: "High-momentum enemies — elastic collisions",
+  6: "Oscillating platforms — SHM in motion",
+  7: "Dodge the pendulums — rotational dynamics",
+  8: "Buoyant platforms and fluid resistance",
+};
+
+const worldNames = LEVELS.map(l => l.name);
 
 export default function Game() {
   const [worldIndex, setWorldIndex] = useState(0);
@@ -548,11 +735,8 @@ export default function Game() {
   const [fade, setFade] = useState(false);
   const [gameOver, setGameOver] = useState(false);
 
-  // Safety clamp so levels[worldIndex] is never undefined
-  const safeIndex = Math.min(worldIndex, levels.length - 1);
-  const level = useMemo(() => {
-    return JSON.parse(JSON.stringify(levels[safeIndex]));
-  }, [safeIndex, resetKey]);
+  const safeIndex = Math.min(worldIndex, LEVELS.length - 1);
+  const level = useMemo(() => JSON.parse(JSON.stringify(LEVELS[safeIndex])) as LevelDef, [safeIndex, resetKey]);
 
   const handleDeath = useCallback(() => {
     setFlash(true);
@@ -562,14 +746,14 @@ export default function Game() {
 
   const handleNextWorld = useCallback(() => {
     setWorldIndex(w => {
-      if (w < 2) {
+      if (w < LEVELS.length - 1) {
         setFade(true);
         setTimeout(() => {
           setWorldIndex(prev => prev + 1);
           setResetKey(k => k + 1);
           setFade(false);
         }, 800);
-        return w; // hold until timeout fires
+        return w;
       } else {
         setGameOver(true);
         return w;
@@ -577,46 +761,52 @@ export default function Game() {
     });
   }, []);
 
-  const handleStarCollect = useCallback(() => {
-    setStars(s => s + 1);
-  }, []);
+  const handleStarCollect = useCallback(() => setStars(s => s + 1), []);
 
-  // Always render KeyboardControls so hooks are stable — overlay gameOver on top
   return (
     <KeyboardControls map={keyMap}>
       {gameOver ? (
-        <div className="absolute inset-0 bg-black flex flex-col items-center justify-center z-50">
-          <h1 className="text-5xl font-bold text-white mb-6 text-center px-4">THE SINGULARITY HAS CONSUMED YOU</h1>
-          <p className="text-2xl text-gray-400 font-mono mb-8">STARS COLLECTED: {stars}</p>
-          <button
-            onClick={() => window.location.reload()}
-            className="px-8 py-4 bg-red-600 text-white font-bold text-xl uppercase tracking-widest hover:bg-red-700"
-          >
-            RESTART PROTOCOL
+        <div className="absolute inset-0 bg-black flex flex-col items-center justify-center z-50 px-6">
+          <h1 className="text-4xl font-bold text-white mb-4 text-center">AP PHYSICS 1 — COMPLETE</h1>
+          <p className="text-xl text-yellow-400 font-mono mb-2">All 8 Units Survived</p>
+          <p className="text-2xl text-gray-300 font-mono mb-8">STARS: {stars} / {LEVELS.reduce((a, l) => a + l.stars.length, 0)}</p>
+          <button onClick={() => window.location.reload()}
+            className="px-8 py-4 bg-red-600 text-white font-bold text-xl uppercase tracking-widest hover:bg-red-700">
+            RESTART
           </button>
         </div>
       ) : (
         <>
-          <div className="absolute inset-0 pointer-events-none z-10 p-6 flex justify-between items-start">
-            <div className="text-red-500 font-mono font-bold text-2xl drop-shadow-md">
-              <div className="text-white tracking-widest mb-2">{worldNames[safeIndex]}</div>
-              STARS: {stars}
+          {/* HUD */}
+          <div className="absolute inset-0 pointer-events-none z-10 p-4 flex justify-between items-start">
+            <div className="bg-black/70 border border-gray-700 p-3 max-w-xs">
+              <div className="text-yellow-400 font-mono font-bold text-sm tracking-widest mb-1">
+                {worldNames[safeIndex]}
+              </div>
+              <div className="text-gray-400 font-mono text-xs mb-2">
+                {UNIT_SUBTITLES[level.world]}
+              </div>
+              <div className="text-white font-mono text-sm">
+                STARS: {stars} &nbsp;|&nbsp; LEVEL {safeIndex + 1}/8
+              </div>
             </div>
-            <div className="text-gray-400 font-mono text-sm text-right bg-black/70 p-4 border border-gray-700">
+            <div className="text-gray-400 font-mono text-xs text-right bg-black/70 p-3 border border-gray-700">
               WASD / ARROWS — MOVE<br />
               SPACE — JUMP<br />
-              STOMP ENEMIES FROM ABOVE<br />
-              {safeIndex === 2 && <span className="text-purple-400">DOUBLE JUMP UNLOCKED</span>}
+              STOMP ENEMIES<br />
+              {level.doubleJump && <span className="text-purple-400">DOUBLE JUMP ACTIVE</span>}
+              {level.waterLevel !== undefined && <span className="text-blue-400"><br />WATER SLOWS FALLING</span>}
+              {level.pendulums && <span className="text-yellow-400"><br />DODGE THE PENDULUMS</span>}
             </div>
           </div>
 
           {flash && <div className="absolute inset-0 bg-red-600 z-20 pointer-events-none opacity-60" />}
-          {fade && <div className="absolute inset-0 bg-black z-30 pointer-events-none opacity-100" />}
+          {fade && <div className="absolute inset-0 bg-black z-30 pointer-events-none" />}
 
           <Canvas>
             <color attach="background" args={[level.bgColor]} />
-            <ambientLight intensity={level.world === 3 ? 0.1 : 0.4} />
-            <directionalLight position={[10, 20, 10]} intensity={1} color={level.world === 2 ? "#aaffaa" : "#ffffff"} />
+            <ambientLight intensity={0.5} />
+            <directionalLight position={[10, 20, 10]} intensity={1.2} color={level.goalColor} />
             <OrthographicCamera makeDefault position={[0, 0, 15]} zoom={40} />
 
             <Player
@@ -627,7 +817,7 @@ export default function Game() {
               onNextWorld={handleNextWorld}
               onStarCollect={handleStarCollect}
             />
-            <Level level={level} resetKey={resetKey} />
+            <Level level={level} />
           </Canvas>
         </>
       )}
