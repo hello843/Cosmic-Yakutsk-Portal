@@ -151,6 +151,8 @@ function Player({
   const jumpsLeft = useRef(level.world === 3 ? 2 : 1);
   const jumpWasPressed = useRef(false);
   const isDead = useRef(false);
+  const coyoteTimer = useRef(0);
+  const wasOnGround = useRef(false);
   const frameTimer = useRef(0);
   const currentFrame = useRef(0);
   const walkCycleIdx = useRef(0);
@@ -187,13 +189,26 @@ function Player({
     else if (controls.right) { velocity.current.x = speed; facingLeft.current = false; }
     else velocity.current.x = 0;
 
+    // Coyote time: grace window to jump after walking off a ledge
+    const COYOTE_DURATION = 0.12;
+    if (wasOnGround.current && !isOnGround.current) {
+      coyoteTimer.current = COYOTE_DURATION;
+    }
+    if (!isOnGround.current && coyoteTimer.current > 0) {
+      coyoteTimer.current -= dt;
+    }
+    wasOnGround.current = isOnGround.current;
+
+    const canJump = isOnGround.current || coyoteTimer.current > 0;
+
     // Jump — only trigger on the frame the key is first pressed
     if (controls.jump && !jumpWasPressed.current) {
       jumpWasPressed.current = true;
-      if (isOnGround.current) {
+      if (canJump) {
         velocity.current.y = jumpForce;
         isOnGround.current = false;
-        jumpsLeft.current--;
+        coyoteTimer.current = 0;
+        jumpsLeft.current = (level.world === 3 ? 2 : 1) - 1;
       } else if (level.world === 3 && jumpsLeft.current > 0) {
         velocity.current.y = jumpForce;
         jumpsLeft.current--;
@@ -201,8 +216,10 @@ function Player({
     }
     if (!controls.jump) jumpWasPressed.current = false;
 
-    // Apply gravity
-    velocity.current.y += gravity * dt;
+    // Variable gravity: fall faster than you rise for snappy Mario-feel arc
+    const fallMultiplier = level.world === 3 ? 1.4 : 2.0;
+    const effectiveGravity = velocity.current.y < 0 ? gravity * fallMultiplier : gravity;
+    velocity.current.y += effectiveGravity * dt;
 
     // Predicted next position
     const nextX = groupRef.current.position.x + velocity.current.x * dt;
@@ -416,15 +433,19 @@ function Enemies({ level }: { level: any }) {
   useFrame((state, dt) => {
     if (!groupRef.current) return;
     level.enemies.forEach((enemy: any, i: number) => {
+      const child = groupRef.current!.children[i];
+      if (!child) return;
       if (enemy.dead) {
-        groupRef.current!.children[i].visible = false;
-        groupRef.current!.children[i].position.y = -100;
+        child.visible = false;
         return;
       }
+      // Restore visibility and position in case this enemy was previously dead
+      child.visible = true;
       enemy.x += enemy.dir * 2 * dt;
       if (enemy.x > enemy.maxX) enemy.dir = -1;
       if (enemy.x < enemy.minX) enemy.dir = 1;
-      groupRef.current!.children[i].position.x = enemy.x;
+      child.position.x = enemy.x;
+      child.position.y = enemy.y;
     });
   });
 
@@ -446,11 +467,14 @@ function Stars({ level }: { level: any }) {
   useFrame((state, dt) => {
     if (!groupRef.current) return;
     level.stars.forEach((star: any, i: number) => {
+      const child = groupRef.current!.children[i];
+      if (!child) return;
       if (star.collected) {
-        groupRef.current!.children[i].visible = false;
+        child.visible = false;
         return;
       }
-      groupRef.current!.children[i].rotation.y += dt;
+      child.visible = true;
+      child.rotation.y += dt;
     });
   });
 
