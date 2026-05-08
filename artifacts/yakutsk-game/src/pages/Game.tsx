@@ -323,7 +323,7 @@ function Player({
     const gravMult = level.gravityMult ?? 1;
     const baseGravity = level.doubleJump ? -18 : -35;
     const gravity = baseGravity * gravMult;
-    const jumpForce = level.doubleJump ? 12 : 16;
+    const jumpForce = level.doubleJump ? 14 : 22;
     const speed = 10;
 
     if (controls.left) { velocity.current.x = -speed; facingLeft.current = true; }
@@ -483,57 +483,258 @@ function Player({
 }
 
 // --- Background ---
-function Background({ level }: { level: LevelDef }) {
-  const timeRef = useRef(0);
-  const groupRef = useRef<THREE.Group>(null);
+// ─── Yakutsk background (world 1) ──────────────────────────────────────────
+function YakutskBackground() {
+  const snowRef = useRef<THREE.Group>(null);
+  const animalRef = useRef<THREE.Group>(null);
 
-  // Pre-calculated decorative positions
-  const dots = useMemo(() => Array.from({ length: 80 }, (_, i) => ({
-    x: (i % 20) * 4 + Math.sin(i * 1.7) * 2,
-    y: Math.floor(i / 20) * 5 - 8,
-    s: 0.05 + (i % 5) * 0.04,
+  const rng = (seed: number) => ((seed * 127 + 31337) % 100) / 100;
+
+  const buildings = useMemo(() => [
+    { x: -4,  w: 9,  h: 13, color: "#1c2233" },
+    { x: 8,   w: 13, h: 18, color: "#181e2e" },
+    { x: 23,  w: 7,  h: 11, color: "#202438" },
+    { x: 32,  w: 11, h: 17, color: "#1a1f30" },
+    { x: 45,  w: 9,  h: 13, color: "#1c2233" },
+    { x: 56,  w: 7,  h: 10, color: "#181e2e" },
+    { x: 65,  w: 11, h: 15, color: "#202438" },
+    { x: 78,  w: 9,  h: 12, color: "#1a1f30" },
+  ], []);
+
+  const windows = useMemo(() => {
+    const ws: { x: number; y: number; lit: boolean }[] = [];
+    buildings.forEach((b, bi) => {
+      const cols = Math.max(2, Math.floor(b.w / 1.9));
+      const rows = Math.floor(b.h / 2.5);
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          ws.push({
+            x: b.x - b.w / 2 + 1.0 + c * (b.w - 1.5) / Math.max(cols - 1, 1),
+            y: -6 + b.h - 1.2 - r * 2.4,
+            lit: rng(bi * 50 + r * 7 + c) > 0.42,
+          });
+        }
+      }
+    });
+    return ws;
+  }, [buildings]);
+
+  const snow = useMemo(() => Array.from({ length: 65 }, (_, i) => ({
+    x: (i % 13) * 6.5 - 4 + Math.sin(i * 2.3) * 1.5,
+    y: Math.floor(i / 13) * 4.5 - 3 + Math.cos(i * 1.7) * 1.2,
+    s: 0.04 + (i % 4) * 0.025,
+    speed: 0.7 + (i % 5) * 0.22,
+    drift: ((i % 3) - 1) * 0.08,
   })), []);
 
   useFrame((_, dt) => {
+    snowRef.current?.children.forEach((flake, i) => {
+      flake.position.y -= snow[i].speed * dt;
+      flake.position.x += snow[i].drift * dt;
+      if (flake.position.y < -12) { flake.position.y = 17; flake.position.x = snow[i].x + Math.random() * 6 - 3; }
+    });
+    animalRef.current?.children.forEach(a => {
+      a.position.x -= 1.8 * dt;
+      if (a.position.x < -20) a.position.x = 88;
+    });
+  });
+
+  return (
+    <group>
+      {/* Sky */}
+      <mesh position={[37, 6, -9]}><planeGeometry args={[130, 38]} /><meshBasicMaterial color="#080c18" /></mesh>
+      {/* Distant snow hills */}
+      <mesh position={[37, -6.5, -8]}><planeGeometry args={[130, 5]} /><meshBasicMaterial color="#8fa8c4" /></mesh>
+      <mesh position={[37, -8.5, -7.5]}><planeGeometry args={[130, 4]} /><meshBasicMaterial color="#a8c0d8" /></mesh>
+      {/* Snow ground */}
+      <mesh position={[37, -10, -6.5]}><planeGeometry args={[130, 6]} /><meshBasicMaterial color="#c4d8ec" /></mesh>
+
+      {/* Buildings */}
+      {buildings.map((b, i) => (
+        <group key={i}>
+          {/* Main slab */}
+          <mesh position={[b.x, -6 + b.h / 2, -5]}>
+            <boxGeometry args={[b.w, b.h, 0.6]} />
+            <meshBasicMaterial color={b.color} />
+          </mesh>
+          {/* Rooftop cap */}
+          <mesh position={[b.x, -6 + b.h + 0.2, -4.7]}>
+            <boxGeometry args={[b.w + 0.4, 0.35, 0.5]} />
+            <meshBasicMaterial color="#2e3650" />
+          </mesh>
+          {/* Soviet panelki horizontal mid-band */}
+          <mesh position={[b.x, -6 + b.h * 0.52, -4.8]}>
+            <boxGeometry args={[b.w + 0.1, 0.18, 0.2]} />
+            <meshBasicMaterial color="#252a40" />
+          </mesh>
+          {/* Lower panel lines */}
+          <mesh position={[b.x, -6 + b.h * 0.28, -4.8]}>
+            <boxGeometry args={[b.w + 0.1, 0.12, 0.2]} />
+            <meshBasicMaterial color="#252a40" />
+          </mesh>
+          {/* Vertical pilaster lines (2) */}
+          <mesh position={[b.x - b.w * 0.28, -6 + b.h / 2, -4.78]}>
+            <boxGeometry args={[0.15, b.h, 0.15]} />
+            <meshBasicMaterial color="#252a40" />
+          </mesh>
+          <mesh position={[b.x + b.w * 0.28, -6 + b.h / 2, -4.78]}>
+            <boxGeometry args={[0.15, b.h, 0.15]} />
+            <meshBasicMaterial color="#252a40" />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Windows */}
+      {windows.map((w, i) => (
+        <mesh key={i} position={[w.x, w.y, -4.62]}>
+          <boxGeometry args={[0.52, 0.38, 0.08]} />
+          <meshBasicMaterial color={w.lit ? "#b8982a" : "#0a0e1a"} />
+        </mesh>
+      ))}
+
+      {/* Snow particles */}
+      <group ref={snowRef}>
+        {snow.map((flake, i) => (
+          <mesh key={i} position={[flake.x, flake.y, -1.5]}>
+            <boxGeometry args={[flake.s, flake.s, flake.s]} />
+            <meshBasicMaterial color="#ddeeff" />
+          </mesh>
+        ))}
+      </group>
+
+      {/* Animals (reindeer + horse walking in the distance) */}
+      <group ref={animalRef}>
+        {/* Reindeer 1 */}
+        <group position={[22, -7.2, -3]}>
+          <mesh position={[0, 0.28, 0]}><boxGeometry args={[1.05, 0.44, 0.32]} /><meshBasicMaterial color="#3e2a14" /></mesh>
+          <mesh position={[0.44, 0.44, 0]}><boxGeometry args={[0.24, 0.42, 0.24]} /><meshBasicMaterial color="#3e2a14" /></mesh>
+          <mesh position={[0.58, 0.7, 0]}><boxGeometry args={[0.38, 0.28, 0.24]} /><meshBasicMaterial color="#3e2a14" /></mesh>
+          <mesh position={[0.52, 0.98, 0]}><boxGeometry args={[0.07, 0.32, 0.07]} /><meshBasicMaterial color="#271508" /></mesh>
+          <mesh position={[0.42, 1.11, 0]}><boxGeometry args={[0.22, 0.07, 0.07]} /><meshBasicMaterial color="#271508" /></mesh>
+          <mesh position={[0.64, 0.97, 0.08]}><boxGeometry args={[0.07, 0.28, 0.07]} /><meshBasicMaterial color="#271508" /></mesh>
+          <mesh position={[0.74, 1.08, 0.08]}><boxGeometry args={[0.18, 0.07, 0.07]} /><meshBasicMaterial color="#271508" /></mesh>
+          <mesh position={[-0.32, -0.12, 0]}><boxGeometry args={[0.1, 0.38, 0.1]} /><meshBasicMaterial color="#2c1a0a" /></mesh>
+          <mesh position={[-0.1,  -0.12, 0]}><boxGeometry args={[0.1, 0.38, 0.1]} /><meshBasicMaterial color="#2c1a0a" /></mesh>
+          <mesh position={[0.12, -0.12, 0]}><boxGeometry args={[0.1, 0.38, 0.1]} /><meshBasicMaterial color="#2c1a0a" /></mesh>
+          <mesh position={[0.32, -0.12, 0]}><boxGeometry args={[0.1, 0.38, 0.1]} /><meshBasicMaterial color="#2c1a0a" /></mesh>
+          <mesh position={[-0.55, 0.18, 0]}><boxGeometry args={[0.14, 0.2, 0.14]} /><meshBasicMaterial color="#ddeeff" /></mesh>
+        </group>
+        {/* Reindeer 2 (smaller, farther) */}
+        <group position={[58, -7.8, -4.2]} scale={[0.65, 0.65, 0.65]}>
+          <mesh position={[0, 0.28, 0]}><boxGeometry args={[1.05, 0.44, 0.32]} /><meshBasicMaterial color="#3a2510" /></mesh>
+          <mesh position={[0.44, 0.44, 0]}><boxGeometry args={[0.24, 0.42, 0.24]} /><meshBasicMaterial color="#3a2510" /></mesh>
+          <mesh position={[0.58, 0.7, 0]}><boxGeometry args={[0.38, 0.28, 0.24]} /><meshBasicMaterial color="#3a2510" /></mesh>
+          <mesh position={[0.5, 0.95, 0]}><boxGeometry args={[0.07, 0.3, 0.07]} /><meshBasicMaterial color="#1e1008" /></mesh>
+          <mesh position={[-0.3, -0.12, 0]}><boxGeometry args={[0.1, 0.38, 0.1]} /><meshBasicMaterial color="#281408" /></mesh>
+          <mesh position={[0.1,  -0.12, 0]}><boxGeometry args={[0.1, 0.38, 0.1]} /><meshBasicMaterial color="#281408" /></mesh>
+          <mesh position={[0.32, -0.12, 0]}><boxGeometry args={[0.1, 0.38, 0.1]} /><meshBasicMaterial color="#281408" /></mesh>
+        </group>
+        {/* Dark horse */}
+        <group position={[78, -7.0, -3.5]} scale={[0.9, 0.9, 0.9]}>
+          <mesh position={[0, 0.22, 0]}><boxGeometry args={[1.15, 0.52, 0.38]} /><meshBasicMaterial color="#161210" /></mesh>
+          <mesh position={[0.48, 0.56, 0]}><boxGeometry args={[0.28, 0.52, 0.28]} /><meshBasicMaterial color="#161210" /></mesh>
+          <mesh position={[0.62, 0.84, 0]}><boxGeometry args={[0.36, 0.28, 0.26]} /><meshBasicMaterial color="#161210" /></mesh>
+          <mesh position={[0.46, 0.84, 0]}><boxGeometry args={[0.1, 0.38, 0.08]} /><meshBasicMaterial color="#0c0a08" /></mesh>
+          <mesh position={[-0.35, -0.2, 0]}><boxGeometry args={[0.11, 0.44, 0.11]} /><meshBasicMaterial color="#100e0a" /></mesh>
+          <mesh position={[-0.12, -0.2, 0]}><boxGeometry args={[0.11, 0.44, 0.11]} /><meshBasicMaterial color="#100e0a" /></mesh>
+          <mesh position={[0.12,  -0.2, 0]}><boxGeometry args={[0.11, 0.44, 0.11]} /><meshBasicMaterial color="#100e0a" /></mesh>
+          <mesh position={[0.36,  -0.2, 0]}><boxGeometry args={[0.11, 0.44, 0.11]} /><meshBasicMaterial color="#100e0a" /></mesh>
+          <mesh position={[-0.6, 0.28, 0]}><boxGeometry args={[0.08, 0.55, 0.06]} /><meshBasicMaterial color="#0c0a08" /></mesh>
+        </group>
+      </group>
+    </group>
+  );
+}
+
+// ─── Generic thematic backgrounds for worlds 2-8 ───────────────────────────
+function GenericBackground({ world }: { world: number }) {
+  const particleRef = useRef<THREE.Group>(null);
+  const timeRef = useRef(0);
+
+  const particles = useMemo(() => Array.from({ length: 55 }, (_, i) => ({
+    x: (i % 11) * 7.5 - 4 + Math.sin(i * 2.1) * 2,
+    y: Math.floor(i / 11) * 5 - 8 + Math.cos(i * 1.9) * 1.5,
+    s: 0.05 + (i % 6) * 0.04,
+    speed: 0.3 + (i % 4) * 0.25,
+    phase: i * 0.7,
+  })), []);
+
+  const skyColor: Record<number, string> = {
+    2: "#0f0800", 3: "#030008", 4: "#050f00",
+    5: "#0f0000", 6: "#000f0f", 7: "#060610", 8: "#00060f",
+  };
+  const dotColor: Record<number, string> = {
+    2: "#663300", 3: "#330066", 4: "#224400",
+    5: "#550000", 6: "#005555", 7: "#222255", 8: "#003366",
+  };
+  const accentColor: Record<number, string> = {
+    2: "#ff6600", 3: "#cc00ff", 4: "#88ff00",
+    5: "#ff2200", 6: "#00ffcc", 7: "#ffaa00", 8: "#00ccff",
+  };
+
+  useFrame((state, dt) => {
     timeRef.current += dt;
-    if (groupRef.current && level.world === 8) {
-      // Floating bubbles for fluids
-      groupRef.current.children.forEach((c, i) => {
-        c.position.y += dt * (0.3 + (i % 5) * 0.1);
-        if (c.position.y > 10) c.position.y = -10;
+    if (!particleRef.current) return;
+    if (world === 8) {
+      particleRef.current.children.forEach((c, i) => {
+        c.position.y += particles[i].speed * dt * 0.6;
+        if (c.position.y > 12) c.position.y = -10;
+      });
+    } else if (world === 3) {
+      particleRef.current.children.forEach((c, i) => {
+        const angle = timeRef.current * particles[i].speed * 0.3 + particles[i].phase;
+        const r = 1.5 + (i % 4);
+        c.position.x = particles[i].x + Math.cos(angle) * r;
+        c.position.y = particles[i].y + Math.sin(angle) * r;
       });
     }
   });
 
-  const bgColors: Record<number, string> = {
-    1: "#0033aa", 2: "#994400", 3: "#6600cc",
-    4: "#00aa44", 5: "#aa0000", 6: "#009999",
-    7: "#4444aa", 8: "#0055aa",
-  };
-  const dotColor = bgColors[level.world] ?? "#333";
+  const sky = skyColor[world] ?? "#080808";
+  const dot = dotColor[world] ?? "#333";
+  const accent = accentColor[world] ?? "#444";
 
   return (
-    <group position={[0, 0, -10]}>
-      {/* Background star field / particle field */}
-      {dots.map((d, i) => (
-        <mesh key={i} position={[d.x + 30, d.y, 0]}>
-          <boxGeometry args={[d.s, d.s, d.s]} />
-          <meshBasicMaterial color={dotColor} />
+    <group>
+      <mesh position={[37, 4, -9]}><planeGeometry args={[130, 30]} /><meshBasicMaterial color={sky} /></mesh>
+      {/* Horizon glow */}
+      <mesh position={[37, -5, -8]}><planeGeometry args={[130, 4]} /><meshBasicMaterial color={dot} /></mesh>
+      {/* Background particles */}
+      <group ref={particleRef}>
+        {particles.map((p, i) => (
+          <mesh key={i} position={[p.x + 30, p.y, -7]}>
+            <boxGeometry args={[p.s, p.s, p.s]} />
+            <meshBasicMaterial color={i % 8 === 0 ? accent : dot} />
+          </mesh>
+        ))}
+      </group>
+      {/* World-specific accent shapes */}
+      {world === 2 && Array.from({ length: 6 }, (_, i) => (
+        <mesh key={i} position={[i * 12 + 2, -4.5, -6]}>
+          <boxGeometry args={[1.5, 12 + i * 2, 0.5]} />
+          <meshBasicMaterial color="#2a1800" />
         </mesh>
       ))}
-      {/* World 8: bubble layer */}
-      {level.world === 8 && (
-        <group ref={groupRef}>
-          {Array.from({ length: 30 }, (_, i) => (
-            <mesh key={i} position={[(i % 10) * 7, (i % 6) - 5, 2]}>
-              <sphereGeometry args={[0.1 + (i % 4) * 0.05, 6, 6]} />
-              <meshBasicMaterial color="#44aaff" transparent opacity={0.3} />
-            </mesh>
-          ))}
-        </group>
-      )}
+      {world === 5 && Array.from({ length: 8 }, (_, i) => (
+        <mesh key={i} position={[i * 9 + 1, -3, -6]}>
+          <sphereGeometry args={[0.6 + (i % 3) * 0.3, 6, 6]} />
+          <meshBasicMaterial color="#330000" />
+        </mesh>
+      ))}
+      {world === 7 && Array.from({ length: 5 }, (_, i) => (
+        <mesh key={i} position={[i * 14 + 3, -2, -6]}>
+          <cylinderGeometry args={[0.3, 0.5, 14, 6]} />
+          <meshBasicMaterial color="#1a1a30" />
+        </mesh>
+      ))}
     </group>
   );
+}
+
+// ─── Background dispatcher ──────────────────────────────────────────────────
+function Background({ level }: { level: LevelDef }) {
+  if (level.world === 1) return <YakutskBackground />;
+  return <GenericBackground world={level.world} />;
 }
 
 // --- Enemies ---
